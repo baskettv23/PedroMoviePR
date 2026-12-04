@@ -526,7 +526,7 @@ class WebActivity : AppCompatActivity() {
         }
     }
 
-    private val autoTimeout = Runnable {
+    private val autoTimeout: Runnable = Runnable {
         if (auto != Auto.OFF) stopAuto("No pude abrirla solo. Elige el video en la página.")
     }
 
@@ -536,7 +536,7 @@ class WebActivity : AppCompatActivity() {
     }.getOrNull()
 
     /** Busca en la página de resultados el enlace que mejor coincide con el título. */
-    private val findResult = Runnable {
+    private val findResult: Runnable = Runnable {
         if (auto != Auto.OPEN) return@Runnable
         val js = FIND_JS + "(" + JSONObject.quote(knownTitle ?: "") + "," + JSONObject.quote(autoYear ?: "") + ")"
         webView.evaluateJavascript(js) { raw ->
@@ -561,7 +561,7 @@ class WebActivity : AppCompatActivity() {
     }
 
     /** Intenta arrancar el reproductor de la página: play() y un toque real en el iframe o video. */
-    private val tryPlay = Runnable {
+    private val tryPlay: Runnable = Runnable {
         if (auto != Auto.PLAY) return@Runnable
         autoTries++
         setStatus("Iniciando el video… ($autoTries)")
