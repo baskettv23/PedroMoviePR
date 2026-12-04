@@ -132,7 +132,11 @@ class SourceAdapter(
     override fun onBindViewHolder(h: H, position: Int) {
         val s = items[position]
         h.name.text = s.name
-        val type = if (s.type == SourceType.XTREAM) "Xtream" else "M3U"
+        val type = when (s.type) {
+            SourceType.XTREAM -> "Xtream"
+            SourceType.WEB -> "Sitio web"
+            SourceType.M3U -> "M3U"
+        }
         h.detail.text = "$type · ${s.plays} reproducciones"
         h.star.visibility = if (s.favorite) View.VISIBLE else View.GONE
         h.itemView.setOnClickListener { onClick(s) }

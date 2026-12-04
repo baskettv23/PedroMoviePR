@@ -2,6 +2,12 @@
 
 Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes. Viene sin contenido: agregas tus propias fuentes.
 
+## Sitios web
+- Navegador integrado para los sitios de streaming que tú agregues (la app no trae ninguno)
+- Bloquea anuncios, ventanas emergentes y redirecciones
+- Detecta el video de la página (HLS, DASH, MP4) y lo abre en el player con sus headers y cookies
+- Cursor manejado con el control remoto en Android TV
+
 ## Player (Media3 / ExoPlayer)
 - Botón de idioma que muestra el audio actual (ESP, ENG, DUB…) y lista todas las pistas
 - Subtítulos internos, por enlace o archivo `.srt` / `.vtt`, con sincronía guardada por título

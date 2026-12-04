@@ -86,7 +86,7 @@
             android:layout_marginTop="24dp"
             android:gravity="center"
             android:lineSpacingExtra="4dp"
-            android:text="PedroMoviePR viene sin contenido.\nToca «+ Fuente» y agrega tu lista M3U o tu cuenta Xtream."
+            android:text="PedroMoviePR viene sin contenido.\nToca «+ Fuente» y agrega tu lista M3U, tu cuenta Xtream o un sitio web."
             android:textColor="@color/text_dim"
             android:textSize="15sp" />
     </LinearLayout>

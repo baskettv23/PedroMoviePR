@@ -18,7 +18,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:checked="true"
-            android:text="Lista M3U"
+            android:text="M3U"
             android:textColor="@color/white" />
 
         <RadioButton
@@ -26,7 +26,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Xtream Codes"
+            android:text="Xtream"
+            android:textColor="@color/white" />
+
+        <RadioButton
+            android:id="@+id/rbWeb"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:text="Sitio web"
             android:textColor="@color/white" />
     </RadioGroup>
 

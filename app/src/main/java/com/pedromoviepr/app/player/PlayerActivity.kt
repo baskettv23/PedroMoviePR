@@ -350,6 +350,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (u.scheme != null && u.host != null) headers["Origin"] = "${u.scheme}://${u.host}"
             }
         }
+        item.cookie?.let { headers["Cookie"] = it }
         httpFactory.setDefaultRequestProperties(headers)
 
         val builder = MediaItem.Builder().setUri(item.url).setMediaId(item.key)
@@ -933,6 +934,7 @@ class PlayerActivity : AppCompatActivity() {
             .setTitle(item.title)
             .setDescription("PedroMoviePR")
             .addRequestHeader("User-Agent", item.userAgent ?: DEFAULT_UA)
+            .apply { item.cookie?.let { addRequestHeader("Cookie", it) } }
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         item.referer?.let { req.addRequestHeader("Referer", it) }
         if (Build.VERSION.SDK_INT >= 29) {

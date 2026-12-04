@@ -2,7 +2,7 @@ package com.pedromoviepr.app.data
 
 import org.json.JSONObject
 
-enum class SourceType { M3U, XTREAM }
+enum class SourceType { M3U, XTREAM, WEB }
 
 enum class ItemKind { LIVE, MOVIE, SERIES, EPISODE }
 
@@ -45,8 +45,11 @@ data class MediaEntry(
     val userAgent: String? = null,
     val referer: String? = null,
     val sourceId: String? = null,
+    val cookie: String? = null,
+    val pageUrl: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
+        .put("cookie", cookie ?: "").put("pageUrl", pageUrl ?: "")
         .put("key", key).put("title", title).put("url", url).put("logo", logo ?: "")
         .put("group", group).put("kind", kind.name).put("seriesId", seriesId ?: "")
         .put("ua", userAgent ?: "").put("referer", referer ?: "").put("sourceId", sourceId ?: "")
@@ -63,6 +66,8 @@ data class MediaEntry(
             userAgent = o.optString("ua").ifEmpty { null },
             referer = o.optString("referer").ifEmpty { null },
             sourceId = o.optString("sourceId").ifEmpty { null },
+            cookie = o.optString("cookie").ifEmpty { null },
+            pageUrl = o.optString("pageUrl").ifEmpty { null },
         )
     }
 }
