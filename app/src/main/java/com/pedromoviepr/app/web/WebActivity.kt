@@ -40,6 +40,8 @@ import com.pedromoviepr.app.data.MediaEntry
 import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.player.PlayerActivity
 import java.io.ByteArrayInputStream
+import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.URLEncoder
 
 /**
@@ -58,10 +60,16 @@ class WebActivity : AppCompatActivity() {
             startPos: Long = -1L,
             title: String? = null,
             poster: String? = null,
+            auto: Boolean = false,
+            year: String? = null,
+            isTv: Boolean = false,
         ) {
             ctx.startActivity(
                 Intent(ctx, WebActivity::class.java)
                     .putExtra("url", url)
+                    .putExtra("auto", auto)
+                    .putExtra("year", year)
+                    .putExtra("isTv", isTv)
                     .putExtra("title", title)
                     .putExtra("poster", poster)
                     .putExtra("source", sourceId)
@@ -69,6 +77,51 @@ class WebActivity : AppCompatActivity() {
                     .putExtra("start", startPos)
             )
         }
+
+        private const val FIND_JS = """(function(title, year){
+  function norm(s){return (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
+  var t=norm(title); if(!t) return JSON.stringify({});
+  var tw=t.split(' ').filter(function(w){return w.length>0;});
+  var host=location.hostname.replace(/^www\./,'');
+  var best=null, bestScore=0;
+  var bad=/[?&]s=|\/search|\/buscar|\/page\/|\/genre|\/genero|\/category|\/categoria|\/tag\/|\/year\/|\/ano\/|login|registro|register|#/i;
+  var as=document.querySelectorAll('a[href]');
+  for(var i=0;i<as.length;i++){
+    var a=as[i], href=a.href; if(!href||href.indexOf('http')!==0||bad.test(href)) continue;
+    var u; try{u=new URL(href);}catch(e){continue;}
+    if(u.hostname.replace(/^www\./,'')!==host||u.pathname.length<3) continue;
+    var img=a.querySelector('img');
+    var text=norm((a.getAttribute('title')||'')+' '+(a.innerText||'')+' '+(img?(img.getAttribute('alt')||img.getAttribute('title')||''):''));
+    var slug=norm(decodeURIComponent(u.pathname));
+    var hay=text+' '+slug;
+    var hit=0; for(var j=0;j<tw.length;j++){ if((' '+hay+' ').indexOf(' '+tw[j]+' ')>=0) hit++; }
+    var sc=hit/tw.length;
+    if(text===t) sc+=1.2; else if(text.indexOf(t)>=0) sc+=0.8;
+    if(slug.indexOf(t.replace(/ /g,' '))>=0) sc+=0.6;
+    if(year && (hay.indexOf(year)>=0)) sc+=0.5;
+    if(img) sc+=0.1;
+    if(sc>bestScore){bestScore=sc;best=href;}
+  }
+  return JSON.stringify({url:best, score:bestScore});
+})"""
+
+        private const val PLAY_JS = """(function(){
+  var vs=document.querySelectorAll('video');
+  for(var i=0;i<vs.length;i++){ try{ vs[i].play(); }catch(e){} }
+  var big=null, area=0;
+  var els=document.querySelectorAll('iframe,video,embed,object');
+  for(var i=0;i<els.length;i++){ var r=els[i].getBoundingClientRect(); var a=r.width*r.height; if(r.width>160&&r.height>90&&a>area){area=a;big=els[i];} }
+  if(!big){
+    var words=/(reproducir|ver online|ver pel|play|opci[oó]n ?1|servidor|server|latino|castellano|subtitulad)/i;
+    var cs=document.querySelectorAll('a,button,li,span,div[role=button],div[class*=play],div[class*=server],div[class*=option]');
+    for(var i=0;i<cs.length;i++){ var c=cs[i]; var tx=(c.innerText||'').trim(); var cl=(c.className||'')+' '+(c.id||'');
+      if((tx.length>0&&tx.length<40&&words.test(tx))||/play|server|option|opcion/i.test(cl)){ var r=c.getBoundingClientRect(); if(r.width>20&&r.height>15){ try{c.click();}catch(e){} big=c; break; } } }
+  }
+  if(!big) return JSON.stringify({});
+  try{ big.scrollIntoView({block:'center'}); }catch(e){}
+  var r=big.getBoundingClientRect();
+  return JSON.stringify({x:r.left+r.width/2, y:r.top+r.height/2, w:window.innerWidth});
+})()"""
 
         private val AD_HOSTS = listOf(
             "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
@@ -132,6 +185,14 @@ class WebActivity : AppCompatActivity() {
     private var siteName: String? = null
     private var userAgent: String = ""
     private var knownTitle: String? = null
+    private var autoYear: String? = null
+    private var autoTv = false
+    private var autoTries = 0
+    private lateinit var autoStatus: TextView
+
+    /** Modo automático: buscar → abrir resultado → darle play. */
+    private enum class Auto { OFF, SEARCH, OPEN, PLAY }
+    private var auto = Auto.OFF
     private var knownPoster: String? = null
 
     private var cursorMode = false
@@ -153,12 +214,20 @@ class WebActivity : AppCompatActivity() {
         bannerText = findViewById(R.id.bannerText)
         progress = findViewById(R.id.pageProgress)
         cursor = findViewById(R.id.cursor)
+        autoStatus = findViewById(R.id.autoStatus)
 
         sourceId = intent.getStringExtra("source")
         siteName = intent.getStringExtra("site")
         startPos = intent.getLongExtra("start", -1L)
         knownTitle = intent.getStringExtra("title")
         knownPoster = intent.getStringExtra("poster")
+        autoYear = intent.getStringExtra("year")
+        autoTv = intent.getBooleanExtra("isTv", false)
+        if (intent.getBooleanExtra("auto", false) && knownTitle != null) {
+            auto = Auto.SEARCH
+            setStatus("Buscando «$knownTitle»…")
+            handler.postDelayed(autoTimeout, 35_000)
+        }
 
         with(webView.settings) {
             javaScriptEnabled = true
@@ -248,6 +317,7 @@ class WebActivity : AppCompatActivity() {
     }
 
     private fun goBack() {
+        if (auto != Auto.OFF) { stopAuto("Modo automático cancelado"); return }
         when {
             urlBar.hasFocus() -> { hideKeyboard(); webView.requestFocus() }
             webView.canGoBack() -> webView.goBack()
@@ -286,6 +356,10 @@ class WebActivity : AppCompatActivity() {
                 onDetected(uri.toString(), view.url, mediaScore(uri.toString()))
                 return true
             }
+            // En modo automático los toques no pueden sacarnos del sitio
+            if (auto == Auto.PLAY && request.isForMainFrame &&
+                baseDomain(Uri.parse(view.url ?: "").host ?: "") != baseDomain(uri.host ?: "")
+            ) return true
             // Redirecciones a otro dominio sin que el usuario toque nada = anuncio
             val currentHost = Uri.parse(view.url ?: "").host
             if (request.isForMainFrame && !request.hasGesture() && currentHost != null &&
@@ -308,6 +382,20 @@ class WebActivity : AppCompatActivity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             if (!urlBar.hasFocus()) urlBar.setText(url)
+            when (auto) {
+                Auto.SEARCH -> {
+                    auto = Auto.OPEN
+                    autoTries = 0
+                    handler.removeCallbacks(findResult)
+                    handler.postDelayed(findResult, 1200)
+                }
+                Auto.PLAY -> {
+                    handler.removeCallbacks(tryPlay)
+                    autoTries = 0
+                    handler.postDelayed(tryPlay, 1800)
+                }
+                else -> Unit
+            }
         }
     }
 
@@ -334,7 +422,7 @@ class WebActivity : AppCompatActivity() {
         updateDetectedUi()
         if (!autoLaunched && resumed) {
             handler.removeCallbacks(autoLaunch)
-            handler.postDelayed(autoLaunch, 1500)
+            handler.postDelayed(autoLaunch, if (auto == Auto.PLAY) 700L else 1500L)
         }
     }
 
@@ -387,6 +475,7 @@ class WebActivity : AppCompatActivity() {
     }
 
     private fun launch(d: Detected) {
+        stopAuto(null)
         autoLaunched = true
         handler.removeCallbacks(autoLaunch)
         webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})", null)
@@ -418,6 +507,88 @@ class WebActivity : AppCompatActivity() {
     private fun simple(s: String): String =
         java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]"), "")
+
+    // ------------------------------------------------------------------ modo automático
+
+    private fun setStatus(text: String?) {
+        autoStatus.text = text
+        autoStatus.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    private fun stopAuto(message: String?) {
+        auto = Auto.OFF
+        handler.removeCallbacks(findResult)
+        handler.removeCallbacks(tryPlay)
+        handler.removeCallbacks(autoTimeout)
+        if (message == null) setStatus(null) else {
+            setStatus(message)
+            handler.postDelayed({ if (auto == Auto.OFF) setStatus(null) }, 6000)
+        }
+    }
+
+    private val autoTimeout = Runnable {
+        if (auto != Auto.OFF) stopAuto("No pude abrirla solo. Elige el video en la página.")
+    }
+
+    private fun jsResult(raw: String?): JSONObject? = runCatching {
+        val v = JSONTokener(raw ?: "null").nextValue()
+        if (v is String) JSONObject(v) else null
+    }.getOrNull()
+
+    /** Busca en la página de resultados el enlace que mejor coincide con el título. */
+    private val findResult = Runnable {
+        if (auto != Auto.OPEN) return@Runnable
+        val js = FIND_JS + "(" + JSONObject.quote(knownTitle ?: "") + "," + JSONObject.quote(autoYear ?: "") + ")"
+        webView.evaluateJavascript(js) { raw ->
+            if (auto != Auto.OPEN) return@evaluateJavascript
+            val o = jsResult(raw)
+            val url = o?.optString("url")?.takeIf { it.startsWith("http") }
+            val score = o?.optDouble("score", 0.0) ?: 0.0
+            if (url != null && score >= 0.99) {
+                if (autoTv) {
+                    stopAuto("Escoge la temporada y el episodio")
+                } else {
+                    auto = Auto.PLAY
+                    setStatus("Abriendo «$knownTitle»…")
+                }
+                webView.loadUrl(url)
+            } else if (++autoTries < 4) {
+                handler.postDelayed(findResult, 1500) // resultados que cargan con JavaScript
+            } else {
+                stopAuto("No la encontré en este sitio. Revisa los resultados.")
+            }
+        }
+    }
+
+    /** Intenta arrancar el reproductor de la página: play() y un toque real en el iframe o video. */
+    private val tryPlay = Runnable {
+        if (auto != Auto.PLAY) return@Runnable
+        autoTries++
+        setStatus("Iniciando el video… ($autoTries)")
+        webView.evaluateJavascript(PLAY_JS) { raw ->
+            if (auto != Auto.PLAY) return@evaluateJavascript
+            val o = jsResult(raw)
+            if (o != null && o.has("x")) {
+                val scale = webView.width / o.optDouble("w", webView.width.toDouble()).coerceAtLeast(1.0)
+                val x = (o.optDouble("x") * scale).toFloat()
+                val y = (o.optDouble("y") * scale).toFloat()
+                handler.postDelayed({ if (auto == Auto.PLAY) tapWeb(x, y) }, 400)
+            }
+            if (autoTries < 7) handler.postDelayed(tryPlay, 3500)
+        }
+    }
+
+    private fun tapWeb(x: Float, y: Float) {
+        val t = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+        down.source = InputDevice.SOURCE_TOUCHSCREEN
+        webView.dispatchTouchEvent(down)
+        down.recycle()
+        val up = MotionEvent.obtain(t, t + 70, MotionEvent.ACTION_UP, x, y, 0)
+        up.source = InputDevice.SOURCE_TOUCHSCREEN
+        webView.dispatchTouchEvent(up)
+        up.recycle()
+    }
 
     // ------------------------------------------------------------------ cursor para el control del TV
 

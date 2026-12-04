@@ -66,7 +66,7 @@ class CatalogActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private lateinit var typeTabs: LinearLayout
     private lateinit var listTabs: LinearLayout
-    private val adapter = PosterAdapter { showDetail(it) }
+    private val adapter = PosterAdapter({ playDirect(it) }, { showDetail(it) })
 
     private var tv = false
     private var listName = "Tendencias"
@@ -226,6 +226,20 @@ class CatalogActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ detalle y búsqueda
 
+    /** Toque: busca y reproduce en el sitio web principal (favorito o primero de la lista). */
+    private fun playDirect(item: TmdbItem) {
+        val site = Store.sources().firstOrNull { it.type == SourceType.WEB }
+        if (site == null) { showDetail(item); return }
+        openAuto(site, item)
+    }
+
+    private fun openAuto(s: Source, item: TmdbItem) {
+        WebActivity.open(
+            this, searchUrl(s, item.title), s.id, s.name,
+            title = item.title, poster = item.poster, auto = true, year = item.year, isTv = item.isTv,
+        )
+    }
+
     private fun showDetail(item: TmdbItem) {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_detail, null)
         view.findViewById<ImageView>(R.id.backdrop).load(item.backdrop ?: item.poster)
@@ -243,9 +257,9 @@ class CatalogActivity : AppCompatActivity() {
         val sites = view.findViewById<LinearLayout>(R.id.sites)
         val webSources = Store.sources().filter { it.type == SourceType.WEB }
         for (s in webSources) {
-            addSiteButton(sites, "🌐  ${s.name}") {
+            addSiteButton(sites, (if (item.isTv) "🌐  " else "▶  ") + s.name) {
                 dialog.dismiss()
-                WebActivity.open(this, searchUrl(s, item.title), s.id, s.name, title = item.title, poster = item.poster)
+                openAuto(s, item)
             }
         }
         if (Store.sources().any { it.type != SourceType.WEB }) {
@@ -321,7 +335,10 @@ class CatalogActivity : AppCompatActivity() {
     }
 }
 
-class PosterAdapter(private val onClick: (TmdbItem) -> Unit) : RecyclerView.Adapter<CardHolder>() {
+class PosterAdapter(
+    private val onClick: (TmdbItem) -> Unit,
+    private val onLong: (TmdbItem) -> Unit,
+) : RecyclerView.Adapter<CardHolder>() {
     var items: List<TmdbItem> = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         set(value) { field = value; notifyDataSetChanged() }
@@ -347,5 +364,6 @@ class PosterAdapter(private val onClick: (TmdbItem) -> Unit) : RecyclerView.Adap
         ).joinToString(" · ")
         h.progress.visibility = View.GONE
         h.itemView.setOnClickListener { _ -> onClick(items[h.bindingAdapterPosition]) }
+        h.itemView.setOnLongClickListener { _ -> onLong(items[h.bindingAdapterPosition]); true }
     }
 }
