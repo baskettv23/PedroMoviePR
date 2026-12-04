@@ -22,8 +22,13 @@ data class TorrentResult(
     val size: Long,
     val provider: String,
     val addon: String = "",
-    val spanish: Boolean = false,
+    /** 0 = latino, 1 = español de España, 2 = otro idioma (normalmente inglés). */
+    val lang: Int = 2,
 ) {
+    val spanish: Boolean get() = lang < 2
+
+    val langFlag: String get() = when (lang) { 0 -> "🇲🇽 Latino"; 1 -> "🇪🇸 Español"; else -> "" }
+
     val qualityLabel: String get() = when {
         quality >= 2160 -> "4K"
         quality > 0 -> "${quality}p"
@@ -52,7 +57,7 @@ object TorrentAddon {
 
     /** Configuración de Torrentio con las fuentes en español y latino, sin debrid. */
     const val TORRENTIO_ES = "https://torrentio.strem.fun/providers=yts,eztv,1337x,thepiratebay,kickasstorrents,torrentgalaxy," +
-        "magnetdl,mejortorrent,wolfmax4k,cinecalidad,besttorrents|language=spanish,latino|qualityfilter=scr,cam,unknown"
+        "magnetdl,mejortorrent,wolfmax4k,cinecalidad,besttorrents|language=latino,spanish|qualityfilter=scr,cam,unknown"
 
     /** Trackers públicos que se añaden al magnet para encontrar peers más rápido. */
     val TRACKERS = listOf(
@@ -172,7 +177,7 @@ object TorrentAddon {
                 quality = maxOf(prev.quality, r.quality),
                 trackers = (prev.trackers + r.trackers).distinct(),
                 provider = prev.provider.ifEmpty { r.provider },
-                spanish = prev.spanish || r.spanish,
+                lang = minOf(prev.lang, r.lang),
                 fileIdx = if (prev.fileIdx >= 0) prev.fileIdx else r.fileIdx,
             )
         }
@@ -185,11 +190,21 @@ object TorrentAddon {
     )
     private val SIZE = Regex("([\\d]+(?:[.,]\\d+)?)\\s*(TB|GB|MB|TiB|GiB|MiB)\\b", RegexOption.IGNORE_CASE)
     private val PROVIDER = Regex("(?:⚙️|🔎|🔍)\\s*([^\\s|]+)")
-    private val SPANISH = Regex(
-        "(?i)🇪🇸|🇲🇽|🇦🇷|\\b(spanish|espa[nñ]ol|castellano|latino|lat|esp|spa|dual|multi)\\b|mejortorrent|wolfmax|cinecalidad|besttorrents|dontorrent"
+    private val LATINO = Regex(
+        "(?i)🇲🇽|🇦🇷|🇨🇴|🇨🇱|🇵🇪|🇻🇪|\\b(latino|latam|lat|es-?la|es-?mx|spa-?lat|espa[nñ]ol\\s+latino|audio\\s+latino)\\b|cinecalidad"
+    )
+    private val CASTELLANO = Regex(
+        "(?i)🇪🇸|\\b(castellano|spanish|espa[nñ]ol|esp|spa|es-?es|spain)\\b|mejortorrent|wolfmax|besttorrents|dontorrent|divxtotal|grantorrent"
     )
 
-    fun isSpanish(t: String) = SPANISH.containsMatchIn(t)
+    /** 0 = latino, 1 = español de España, 2 = otro idioma. */
+    fun langTier(t: String): Int = when {
+        LATINO.containsMatchIn(t) -> 0
+        CASTELLANO.containsMatchIn(t) -> 1
+        else -> 2
+    }
+
+    fun isSpanish(t: String) = langTier(t) < 2
 
     /** Búsqueda libre por texto en todas las páginas integradas. */
     suspend fun searchText(query: String): List<TorrentResult> = merge(TorrentSites.byText(query))
@@ -225,7 +240,7 @@ object TorrentAddon {
             size = size,
             provider = PROVIDER.find(title)?.groupValues?.get(1) ?: "",
             addon = addon,
-            spanish = SPANISH.containsMatchIn(all),
+            lang = langTier("$all ${PROVIDER.find(title)?.groupValues?.get(1).orEmpty()}"),
         )
     }
 
@@ -249,9 +264,10 @@ object TorrentAddon {
         val max = Store.torrentQuality
         val maxTorrentSize = when { max >= 2160 -> 40L shl 30; max >= 1080 -> 12L shl 30; else -> 4L shl 30 }
         return list.sortedWith(
-            compareByDescending<TorrentResult> { it.url != null }
-                .thenByDescending { it.url != null || it.seeders > 0 }
-                .thenByDescending { it.spanish && (it.url != null || it.seeders >= 3) }
+            compareByDescending<TorrentResult> { it.url != null || it.seeders > 0 }
+                // Idioma: latino primero, si no hay español, y al final inglés (si tiene con qué arrancar)
+                .thenBy { if (it.url != null || it.seeders >= 2) it.lang else 2 }
+                .thenByDescending { it.url != null }
                 .thenByDescending { it.quality <= max }
                 .thenByDescending { it.url != null || it.seeders >= 8 }
                 .thenByDescending { it.quality }

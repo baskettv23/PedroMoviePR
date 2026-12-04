@@ -173,7 +173,7 @@ object TorrentSites {
         size = size,
         provider = provider,
         addon = "Web",
-        spanish = TorrentAddon.isSpanish(name),
+        lang = TorrentAddon.langTier("$name $provider"),
     )
 
     private fun post(url: String, json: String): String {

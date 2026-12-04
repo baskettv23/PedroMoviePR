@@ -5,7 +5,7 @@ Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes
 ## Catálogo TMDB + torrents
 - Tendencias, populares, estrenos y mejor valoradas de películas y series, más búsqueda
 - Toca un título y la app busca sus torrents en tus add-ons de Stremio (Torrentio, Comet, MediaFusion…) a la vez y reproduce el mejor directo
-- Prefiere torrents en español, con suficientes seeders y de tamaño razonable; si uno no arranca, prueba solo el siguiente
+- Prefiere latino, si no hay busca español de España y al final inglés; con suficientes seeders y de tamaño razonable; si uno no arranca, prueba solo el siguiente
 - Guarda las búsquedas 30 minutos y no espera a los add-ons lentos
 - Busca también en páginas de torrents, sin add-on: Cinecalidad, MejorTorrent, Wolfmax4k, BestTorrents, Peerflix (DonTorrent…), Knaben (1337x, TPB, TorrentGalaxy…), The Pirate Bay, YTS y EZTV
 - Al buscar un texto, el botón «🧲 Buscar en todas las páginas» busca lo que escribiste tal cual

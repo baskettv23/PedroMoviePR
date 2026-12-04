@@ -430,7 +430,7 @@ class CatalogActivity : AppCompatActivity() {
                 val best = ranked.first()
                 Toast.makeText(
                     this@CatalogActivity,
-                    "▶ ${best.qualityLabel}${if (best.spanish) " · 🇪🇸" else ""} · " + if (best.url != null) "⚡ directo" else "👤 ${best.seeders}",
+                    "▶ ${best.qualityLabel}${if (best.spanish) " · " + best.langFlag else " · Inglés"} · " + if (best.url != null) "⚡ directo" else "👤 ${best.seeders}",
                     Toast.LENGTH_SHORT,
                 ).show()
                 playTorrent(item, season, episode, epName, best, ranked.drop(1).filter { it.url != null || it.seeders > 0 }.take(4))
@@ -442,7 +442,7 @@ class CatalogActivity : AppCompatActivity() {
                     t.qualityLabel,
                     t.sizeLabel.ifEmpty { null },
                     if (t.url != null) "⚡ directo" else "👤 ${t.seeders}",
-                    if (t.spanish) "🇪🇸" else null,
+                    t.langFlag.ifEmpty { null },
                     listOf(t.addon, t.provider).filter { it.isNotEmpty() }.distinct().joinToString(" ").ifEmpty { null },
                 ).joinToString("  ·  ")
                 "$top\n${t.title}"
@@ -471,7 +471,7 @@ class CatalogActivity : AppCompatActivity() {
                     t.qualityLabel,
                     t.sizeLabel.ifEmpty { null },
                     "👤 ${t.seeders}",
-                    if (t.spanish) "🇪🇸" else null,
+                    t.langFlag.ifEmpty { null },
                     t.provider.ifEmpty { null },
                 ).joinToString("  ·  ")
                 "$top\n${t.title}"
