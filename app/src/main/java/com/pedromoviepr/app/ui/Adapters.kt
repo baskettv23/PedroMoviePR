@@ -1,0 +1,166 @@
+package com.pedromoviepr.app.ui
+
+import android.annotation.SuppressLint
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.pedromoviepr.app.R
+import com.pedromoviepr.app.data.HistoryEntry
+import com.pedromoviepr.app.data.ItemKind
+import com.pedromoviepr.app.data.MediaEntry
+import com.pedromoviepr.app.data.Source
+import com.pedromoviepr.app.data.SourceType
+
+private fun ImageView.loadLogo(url: String?, kind: ItemKind) {
+    scaleType = if (kind == ItemKind.LIVE) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+    val fallback = if (kind == ItemKind.LIVE) R.drawable.ic_tv else R.drawable.ic_movie
+    if (url.isNullOrBlank()) {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setImageResource(fallback)
+    } else {
+        load(url) {
+            crossfade(true)
+            placeholder(fallback)
+            error(fallback)
+        }
+    }
+}
+
+class CardHolder(v: View) : RecyclerView.ViewHolder(v) {
+    val box: View = v.findViewById(R.id.imageBox)
+    val image: ImageView = v.findViewById(R.id.image)
+    val progress: ProgressBar = v.findViewById(R.id.progress)
+    val title: TextView = v.findViewById(R.id.title)
+    val sub: TextView = v.findViewById(R.id.sub)
+}
+
+/** Tarjetas del catálogo (canales, películas, series, episodios). */
+class MediaAdapter(
+    private val onClick: (Int) -> Unit,
+) : RecyclerView.Adapter<CardHolder>() {
+    var items: List<MediaEntry> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        CardHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_card, parent, false))
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: CardHolder, position: Int) {
+        val item = items[position]
+        val d = h.itemView.resources.displayMetrics.density
+        h.box.layoutParams.height = ((if (item.kind == ItemKind.LIVE) 90 else 190) * d).toInt()
+        h.box.requestLayout()
+        h.image.loadLogo(item.logo, item.kind)
+        h.title.text = item.title
+        h.sub.text = when (item.kind) {
+            ItemKind.SERIES -> "Serie"
+            ItemKind.EPISODE -> item.group
+            else -> ""
+        }
+        h.sub.visibility = if (h.sub.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        h.progress.visibility = View.GONE
+        h.itemView.setOnClickListener { onClick(h.bindingAdapterPosition) }
+    }
+}
+
+/** Fila horizontal de «Continuar viendo». */
+class HistoryAdapter(
+    private val onClick: (HistoryEntry) -> Unit,
+    private val onLong: (HistoryEntry) -> Unit,
+) : RecyclerView.Adapter<CardHolder>() {
+    var items: List<HistoryEntry> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_card, parent, false)
+        v.layoutParams.width = (190 * parent.resources.displayMetrics.density).toInt()
+        return CardHolder(v)
+    }
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: CardHolder, position: Int) {
+        val e = items[position]
+        h.box.layoutParams.height = (105 * h.itemView.resources.displayMetrics.density).toInt()
+        h.box.requestLayout()
+        h.image.loadLogo(e.item.logo, e.item.kind)
+        h.title.text = e.item.title
+        h.sub.visibility = View.VISIBLE
+        h.sub.text = when {
+            e.item.kind == ItemKind.LIVE -> "En vivo · ${e.item.group}"
+            e.position == 0L -> "Siguiente · ${e.item.group}"
+            else -> "Quedan ${((e.duration - e.position) / 60000).coerceAtLeast(1)} min"
+        }
+        if (e.duration > 0 && e.position > 0) {
+            h.progress.visibility = View.VISIBLE
+            h.progress.progress = (e.progress * 1000).toInt()
+        } else {
+            h.progress.visibility = View.GONE
+        }
+        h.itemView.setOnClickListener { onClick(e) }
+        h.itemView.setOnLongClickListener { onLong(e); true }
+    }
+}
+
+class SourceAdapter(
+    private val onClick: (Source) -> Unit,
+    private val onLong: (Source) -> Unit,
+) : RecyclerView.Adapter<SourceAdapter.H>() {
+    class H(v: View) : RecyclerView.ViewHolder(v) {
+        val name: TextView = v.findViewById(R.id.name)
+        val detail: TextView = v.findViewById(R.id.detail)
+        val star: TextView = v.findViewById(R.id.star)
+    }
+
+    var items: List<Source> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        H(LayoutInflater.from(parent.context).inflate(R.layout.item_source, parent, false))
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: H, position: Int) {
+        val s = items[position]
+        h.name.text = s.name
+        val type = if (s.type == SourceType.XTREAM) "Xtream" else "M3U"
+        h.detail.text = "$type · ${s.plays} reproducciones"
+        h.star.visibility = if (s.favorite) View.VISIBLE else View.GONE
+        h.itemView.setOnClickListener { onClick(s) }
+        h.itemView.setOnLongClickListener { onLong(s); true }
+    }
+}
+
+class CategoryAdapter(
+    private val onClick: (Int) -> Unit,
+) : RecyclerView.Adapter<CategoryAdapter.H>() {
+    class H(val text: TextView) : RecyclerView.ViewHolder(text)
+
+    var items: List<String> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
+    var selected = 0
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        H(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false) as TextView)
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: H, position: Int) {
+        h.text.text = items[position]
+        h.text.isSelected = position == selected
+        h.text.setOnClickListener { onClick(h.bindingAdapterPosition) }
+    }
+}

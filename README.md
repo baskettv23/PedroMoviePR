@@ -1,0 +1,15 @@
+# PedroMoviePR
+
+Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes. Viene sin contenido: agregas tus propias fuentes.
+
+## Player (Media3 / ExoPlayer)
+- Botón de idioma que muestra el audio actual (ESP, ENG, DUB…) y lista todas las pistas
+- Subtítulos internos, por enlace o archivo `.srt` / `.vtt`, con sincronía guardada por título
+- Velocidad de reproducción (0.5x a 2x), calidad automática o manual, ajustar / zoom / estirar
+- Velocidad de descarga debajo del indicador de carga
+- Anterior / siguiente, lista del grupo, cambio de canal con arriba/abajo del control
+- Continuar viendo con Reanudar, Reiniciar, siguiente episodio y "ver en otra fuente"
+- Descargas de películas (MP4/MKV) e info técnica del stream
+
+## Compilar
+GitHub Actions compila el APK en cada push a `main` y lo publica en **Releases**.
