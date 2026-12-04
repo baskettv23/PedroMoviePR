@@ -41,6 +41,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -62,4 +65,11 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("io.coil-kt:coil:2.7.0")
+
+    // Motor de torrents (libtorrent) para reproducir mientras se descarga
+    val lt4j = "2.1.0-38"
+    implementation("org.libtorrent4j:libtorrent4j:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$lt4j")
 }

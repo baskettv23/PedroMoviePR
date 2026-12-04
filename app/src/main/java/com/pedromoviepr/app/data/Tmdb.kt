@@ -91,4 +91,27 @@ object Tmdb {
         val q = URLEncoder.encode(query, "UTF-8")
         list(get("search/multi", "&query=$q&page=$page&include_adult=false"), null)
     }
+
+    /** Código IMDb (tt…) del título: los add-ons de torrents buscan con él. */
+    suspend fun imdbId(item: TmdbItem): String = withContext(Dispatchers.IO) {
+        val o = get("${if (item.isTv) "tv" else "movie"}/${item.id}/external_ids")
+        o.optString("imdb_id").takeIf { it.startsWith("tt") }
+            ?: throw Exception("TMDB no tiene el código IMDb de «${item.title}»")
+    }
+
+    data class Season(val number: Int, val name: String, val episodes: Int)
+    data class Episode(val number: Int, val name: String)
+
+    suspend fun seasons(tvId: Int): List<Season> = withContext(Dispatchers.IO) {
+        val arr = get("tv/$tvId").optJSONArray("seasons") ?: return@withContext emptyList()
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Season(it.optInt("season_number"), it.optString("name"), it.optInt("episode_count")) }
+            .filter { it.number > 0 && it.episodes > 0 }
+    }
+
+    suspend fun episodes(tvId: Int, season: Int): List<Episode> = withContext(Dispatchers.IO) {
+        val arr = get("tv/$tvId/season/$season").optJSONArray("episodes") ?: return@withContext emptyList()
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Episode(it.optInt("episode_number"), it.optString("name")) }
+    }
 }

@@ -2,7 +2,7 @@ package com.pedromoviepr.app.data
 
 import org.json.JSONObject
 
-enum class SourceType { M3U, XTREAM, WEB }
+enum class SourceType { M3U, XTREAM }
 
 enum class ItemKind { LIVE, MOVIE, SERIES, EPISODE }
 
@@ -15,10 +15,8 @@ data class Source(
     val pass: String = "",
     val favorite: Boolean = false,
     val plays: Int = 0,
-    val search: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
-        .put("search", search)
         .put("id", id).put("name", name).put("type", type.name).put("url", url)
         .put("user", user).put("pass", pass).put("favorite", favorite).put("plays", plays)
 
@@ -32,7 +30,6 @@ data class Source(
             pass = o.optString("pass"),
             favorite = o.optBoolean("favorite"),
             plays = o.optInt("plays"),
-            search = o.optString("search"),
         )
     }
 }
@@ -49,10 +46,13 @@ data class MediaEntry(
     val referer: String? = null,
     val sourceId: String? = null,
     val cookie: String? = null,
-    val pageUrl: String? = null,
+    /** Enlace magnet: el player lo descarga y lo reproduce mientras baja. */
+    val torrent: String? = null,
+    /** Archivo dentro del torrent (-1 = el video más grande). */
+    val fileIdx: Int = -1,
 ) {
     fun toJson(): JSONObject = JSONObject()
-        .put("cookie", cookie ?: "").put("pageUrl", pageUrl ?: "")
+        .put("cookie", cookie ?: "").put("torrent", torrent ?: "").put("fileIdx", fileIdx)
         .put("key", key).put("title", title).put("url", url).put("logo", logo ?: "")
         .put("group", group).put("kind", kind.name).put("seriesId", seriesId ?: "")
         .put("ua", userAgent ?: "").put("referer", referer ?: "").put("sourceId", sourceId ?: "")
@@ -70,7 +70,8 @@ data class MediaEntry(
             referer = o.optString("referer").ifEmpty { null },
             sourceId = o.optString("sourceId").ifEmpty { null },
             cookie = o.optString("cookie").ifEmpty { null },
-            pageUrl = o.optString("pageUrl").ifEmpty { null },
+            torrent = o.optString("torrent").ifEmpty { null },
+            fileIdx = o.optInt("fileIdx", -1),
         )
     }
 }

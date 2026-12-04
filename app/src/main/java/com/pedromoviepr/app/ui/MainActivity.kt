@@ -28,7 +28,6 @@ import com.pedromoviepr.app.data.Source
 import com.pedromoviepr.app.data.SourceType
 import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.player.PlayerActivity
-import com.pedromoviepr.app.web.WebActivity
 import java.util.Locale
 import java.util.UUID
 
@@ -77,8 +76,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSource(s: Source) {
-        if (s.type == SourceType.WEB) WebActivity.open(this, s.url, s.id, s.name)
-        else BrowseActivity.open(this, s.id)
+        BrowseActivity.open(this, s.id)
     }
 
     private fun refresh() {
@@ -101,22 +99,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openHistory(e: HistoryEntry) {
-        val page = e.item.pageUrl
-        if (page != null) {
-            // Los enlaces de video de las webs caducan: se vuelve a abrir la página y se detecta de nuevo
-            if (e.position <= 0) { WebActivity.open(this, page, e.item.sourceId, e.item.group); return }
-            MaterialAlertDialogBuilder(this)
-                .setTitle(e.item.title)
-                .setItems(arrayOf("▶  Reanudar desde ${fmt(e.position)}", "⟲  Reiniciar desde el principio", "✕  Quitar de Continuar viendo")) { _, which ->
-                    when (which) {
-                        0 -> WebActivity.open(this, page, e.item.sourceId, e.item.group, e.position)
-                        1 -> WebActivity.open(this, page, e.item.sourceId, e.item.group, 0L)
-                        else -> { Store.removeHistory(e.item.key); refresh() }
-                    }
-                }
-                .show()
-            return
-        }
         val queue = listOfNotNull(e.item, e.next)
         if (e.item.kind == ItemKind.LIVE || e.position <= 0) {
             PlayerActivity.start(this, queue, 0, 0L)
@@ -212,21 +194,17 @@ class MainActivity : AppCompatActivity() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_source, null)
         val group = view.findViewById<RadioGroup>(R.id.typeGroup)
         val rbXtream = view.findViewById<RadioButton>(R.id.rbXtream)
-        val rbWeb = view.findViewById<RadioButton>(R.id.rbWeb)
         val name = view.findViewById<EditText>(R.id.name)
         val url = view.findViewById<EditText>(R.id.url)
         val user = view.findViewById<EditText>(R.id.user)
         val pass = view.findViewById<EditText>(R.id.pass)
-        val searchTpl = view.findViewById<EditText>(R.id.searchTpl)
 
         fun applyType(id: Int) {
             val xtream = id == R.id.rbXtream
-            searchTpl.visibility = if (id == R.id.rbWeb) View.VISIBLE else View.GONE
             user.visibility = if (xtream) View.VISIBLE else View.GONE
             pass.visibility = if (xtream) View.VISIBLE else View.GONE
             url.hint = when (id) {
                 R.id.rbXtream -> "Servidor (http://dominio:puerto)"
-                R.id.rbWeb -> "Dirección del sitio (https://…)"
                 else -> "Enlace de la lista (http://…)"
             }
         }
@@ -234,12 +212,10 @@ class MainActivity : AppCompatActivity() {
 
         if (existing != null) {
             if (existing.type == SourceType.XTREAM) rbXtream.isChecked = true
-            if (existing.type == SourceType.WEB) rbWeb.isChecked = true
             name.setText(existing.name)
             url.setText(existing.url)
             user.setText(existing.user)
             pass.setText(existing.pass)
-            searchTpl.setText(existing.search)
         }
         applyType(group.checkedRadioButtonId)
 
@@ -248,9 +224,7 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setPositiveButton("Guardar") { _, _ ->
                 val xtream = rbXtream.isChecked
-                val web = rbWeb.isChecked
-                var u = url.text.toString().trim()
-                if (web && u.isNotEmpty() && !u.startsWith("http")) u = "https://$u"
+                val u = url.text.toString().trim()
                 if (u.isEmpty() || (xtream && user.text.isBlank())) {
                     Toast.makeText(this, "Falta el enlace o el usuario", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
@@ -259,17 +233,12 @@ class MainActivity : AppCompatActivity() {
                 val s = Source(
                     id = existing?.id ?: UUID.randomUUID().toString(),
                     name = name.text.toString().trim().ifEmpty { defaultName },
-                    type = when {
-                        xtream -> SourceType.XTREAM
-                        web -> SourceType.WEB
-                        else -> SourceType.M3U
-                    },
+                    type = if (xtream) SourceType.XTREAM else SourceType.M3U,
                     url = u,
                     user = user.text.toString().trim(),
                     pass = pass.text.toString().trim(),
                     favorite = existing?.favorite ?: false,
                     plays = existing?.plays ?: 0,
-                    search = if (web) searchTpl.text.toString().trim() else "",
                 )
                 Store.upsertSource(s)
                 refresh()
@@ -281,7 +250,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openUrl() {
         val input = EditText(this).apply {
-            hint = "https://…/video.m3u8 o .mp4"
+            hint = "https://…/video.m3u8, .mp4 o magnet:?…"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
@@ -292,7 +261,12 @@ class MainActivity : AppCompatActivity() {
             .setView(box)
             .setPositiveButton("Reproducir") { _, _ ->
                 val u = input.text.toString().trim()
-                if (u.isNotEmpty()) {
+                if (u.startsWith("magnet:", true)) {
+                    val name = Regex("[?&]dn=([^&]+)").find(u)?.groupValues?.get(1)
+                        ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: "Torrent"
+                    val hash = Regex("btih:([a-zA-Z0-9]+)").find(u)?.groupValues?.get(1)?.lowercase() ?: u
+                    PlayerActivity.start(this, listOf(MediaEntry(key = "bt:$hash:-1", title = name, url = "", kind = ItemKind.MOVIE, torrent = u)), 0)
+                } else if (u.isNotEmpty()) {
                     val kind = if (u.contains("m3u8", true) && !u.contains("vod", true)) ItemKind.LIVE else ItemKind.MOVIE
                     PlayerActivity.start(this, listOf(MediaEntry(key = u, title = u.substringAfterLast('/').substringBefore('?').ifEmpty { "Video" }, url = u, kind = kind)), 0)
                 }

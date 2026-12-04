@@ -2,16 +2,20 @@
 
 Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes. Viene sin contenido: agregas tus propias fuentes.
 
-## Catálogo TMDB
+## Catálogo TMDB + torrents
 - Tendencias, populares, estrenos y mejor valoradas de películas y series, más búsqueda
-- Al elegir un título lo busca en tus sitios web (plantilla de búsqueda por sitio, por defecto `/?s={q}`) o en tus listas M3U / Xtream
+- Toca un título y la app busca sus torrents en tu add-on de Stremio (por ejemplo tu enlace de Torrentio) y reproduce el mejor directo
+- En series eliges temporada y episodio; mantén presionado para ver la lista completa de torrents (calidad, tamaño, seeders)
+- Calidad automática configurable (4K, 1080p o 720p) en ⚙ Ajustes
+- También busca el título en tus listas M3U / Xtream
 - Necesita tu clave gratuita de TMDB (se pide la primera vez)
 
-## Sitios web
-- Navegador integrado para los sitios de streaming que tú agregues (la app no trae ninguno)
-- Bloquea anuncios, ventanas emergentes y redirecciones
-- Detecta el video de la página (HLS, DASH, MP4) y lo abre en el player con sus headers y cookies
-- Cursor manejado con el control remoto en Android TV
+## Torrents en el player
+- Motor libtorrent integrado: reproduce mientras descarga, sin apps externas
+- Baja primero el inicio y el final del video para arrancar rápido; si adelantas, prioriza las piezas de ese punto
+- Muestra velocidad, peers y porcentaje; al salir borra lo descargado
+- Si el add-on usa Real-Debrid / TorBox, los enlaces directos se reproducen tal cual
+- También puedes pegar un enlace `magnet:` en «Reproducir un enlace»
 
 ## Player (Media3 / ExoPlayer)
 - Botón de idioma que muestra el audio actual (ESP, ENG, DUB…) y lista todas las pistas

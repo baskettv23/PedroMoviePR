@@ -34,6 +34,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.exoplayer.DefaultLoadControl
+import com.pedromoviepr.app.torrent.TorrentEngine
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -67,6 +69,7 @@ import com.pedromoviepr.app.data.MediaEntry
 import com.pedromoviepr.app.data.Net
 import com.pedromoviepr.app.data.Store
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -139,6 +142,7 @@ class PlayerActivity : AppCompatActivity() {
     private var userSeeking = false
     private var lastSeekMax = -1
     private var altTried = false
+    private var torrentJob: Job? = null
 
     private val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustar",
@@ -215,7 +219,9 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
+        torrentJob?.cancel()
         if (::player.isInitialized) player.release()
+        if (items.any { it.torrent != null }) TorrentEngine.stop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -274,7 +280,7 @@ class PlayerActivity : AppCompatActivity() {
         httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+            .setReadTimeoutMs(60_000)
             .setTransferListener(counter)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 
@@ -288,7 +294,14 @@ class PlayerActivity : AppCompatActivity() {
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
+        // Más colchón de video: menos pausas cuando la red (o el torrent) va a tirones.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setRenderersFactory(renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setTrackSelector(trackSelector)
@@ -301,7 +314,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            bufferingBox.visibility = if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+            bufferingBox.visibility = if (playbackState == Player.STATE_BUFFERING || torrentJob?.isActive == true) View.VISIBLE else View.GONE
             if (playbackState == Player.STATE_READY) altTried = false
             if (playbackState == Player.STATE_ENDED) onEnded()
             updatePlayButton()
@@ -353,13 +366,6 @@ class PlayerActivity : AppCompatActivity() {
         item.cookie?.let { headers["Cookie"] = it }
         httpFactory.setDefaultRequestProperties(headers)
 
-        val builder = MediaItem.Builder().setUri(item.url).setMediaId(item.key)
-        val path = item.url.lowercase().substringBefore('?')
-        when {
-            path.contains(".m3u8") || item.url.contains("m3u8", true) -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            path.endsWith(".mpd") -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
-        }
-
         var pos = startPos
         if (pos < 0) {
             val h = Store.historyFor(item.key)
@@ -367,10 +373,34 @@ class PlayerActivity : AppCompatActivity() {
             if (pos > 0) showOsd("Reanudando desde ${fmt(pos)}")
         }
 
-        player.setMediaItem(builder.build(), pos)
-        player.prepare()
-        player.playWhenReady = true
-        player.setPlaybackSpeed(speed)
+        torrentJob?.cancel()
+        val magnet = item.torrent
+        if (magnet != null) {
+            // Torrent: se descarga mientras se ve y se entrega al player desde el propio teléfono / TV.
+            player.stop()
+            bufferingBox.visibility = View.VISIBLE
+            speedText.text = "Conectando…"
+            torrentJob = lifecycleScope.launch {
+                runCatching {
+                    TorrentEngine.open(this@PlayerActivity, magnet, item.fileIdx) { msg -> runOnUiThread { speedText.text = msg } }
+                }.onSuccess { local ->
+                    startMedia(item, local, pos, true)
+                }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) return@onFailure
+                    bufferingBox.visibility = View.GONE
+                    if (isFinishing) return@onFailure
+                    MaterialAlertDialogBuilder(this@PlayerActivity)
+                        .setTitle("No se pudo abrir el torrent")
+                        .setMessage(e.message ?: "Error desconocido")
+                        .setPositiveButton("Reintentar") { _, _ -> play(index, pos) }
+                        .setNegativeButton("Salir") { _, _ -> finish() }
+                        .show()
+                }
+            }
+        } else {
+            if (items.any { it.torrent != null }) TorrentEngine.stop()
+            startMedia(item, item.url, pos, false)
+        }
         Store.countPlay(item.sourceId)
 
         btnPrev.alpha = if (index > 0) 1f else 0.35f
@@ -378,6 +408,20 @@ class PlayerActivity : AppCompatActivity() {
         btnList.visibility = if (items.size > 1) View.VISIBLE else View.GONE
         lastSeekMax = -1
         showControls(btnPlay)
+    }
+
+    private fun startMedia(item: MediaEntry, url: String, pos: Long, torrent: Boolean) {
+        val builder = MediaItem.Builder().setUri(url).setMediaId(item.key)
+        val path = url.lowercase().substringBefore('?')
+        when {
+            torrent -> {} // el player detecta solo si es MKV, MP4, AVI…
+            path.contains(".m3u8") || url.contains("m3u8", true) -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            path.endsWith(".mpd") -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
+        }
+        player.setMediaItem(builder.build(), pos)
+        player.prepare()
+        player.playWhenReady = true
+        player.setPlaybackSpeed(speed)
     }
 
     private fun onEnded() {
@@ -448,7 +492,9 @@ class PlayerActivity : AppCompatActivity() {
             if (ticks % 5 == 0) updateProgress()
             if (ticks % 10 == 0) {
                 val b = bytes.get()
-                speedText.text = "Cargando · ${formatSpeed(b - lastBytes)}"
+                speedText.text = if (current.torrent != null && TorrentEngine.active) "Torrent · ${TorrentEngine.statusLine()}"
+                else if (current.torrent != null) speedText.text
+                else "Cargando · ${formatSpeed(b - lastBytes)}"
                 lastBytes = b
             }
             if (ticks % 150 == 0 && player.isPlaying) saveProgress()

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
@@ -31,16 +30,14 @@ import com.pedromoviepr.app.R
 import com.pedromoviepr.app.data.ItemKind
 import com.pedromoviepr.app.data.MediaEntry
 import com.pedromoviepr.app.data.Repository
-import com.pedromoviepr.app.data.Source
-import com.pedromoviepr.app.data.SourceType
 import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.data.Tmdb
+import com.pedromoviepr.app.data.TorrentAddon
+import com.pedromoviepr.app.data.TorrentResult
 import com.pedromoviepr.app.data.TmdbItem
 import com.pedromoviepr.app.player.PlayerActivity
-import com.pedromoviepr.app.web.WebActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
 
@@ -49,15 +46,6 @@ class CatalogActivity : AppCompatActivity() {
 
     companion object {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CatalogActivity::class.java))
-
-        fun searchUrl(s: Source, query: String): String {
-            val enc = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-            val tpl = s.search.ifBlank {
-                val u = Uri.parse(s.url)
-                "${u.scheme ?: "https"}://${u.host}/?s={q}"
-            }
-            return if (tpl.contains("{q}")) tpl.replace("{q}", enc) else tpl + enc
-        }
     }
 
     private lateinit var grid: RecyclerView
@@ -88,7 +76,7 @@ class CatalogActivity : AppCompatActivity() {
         listTabs = findViewById(R.id.listTabs)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
-        findViewById<View>(R.id.btnKey).setOnClickListener { askKey() }
+        findViewById<View>(R.id.btnKey).setOnClickListener { settings() }
 
         val dm = resources.displayMetrics
         val span = ((dm.widthPixels / dm.density - 28) / 140).toInt().coerceIn(3, 9)
@@ -224,20 +212,78 @@ class CatalogActivity : AppCompatActivity() {
             .show()
     }
 
-    // ------------------------------------------------------------------ detalle y búsqueda
+    // ------------------------------------------------------------------ ajustes
 
-    /** Toque: busca y reproduce en el sitio web principal (favorito o primero de la lista). */
-    private fun playDirect(item: TmdbItem) {
-        val site = Store.sources().firstOrNull { it.type == SourceType.WEB }
-        if (site == null) { showDetail(item); return }
-        openAuto(site, item)
+    private fun settings() {
+        val q = Store.torrentQuality
+        val labels = arrayOf(
+            "🔑  Clave de TMDB",
+            "🧲  Add-on de torrents" + if (TorrentAddon.configured()) "  ✓" else "  (sin configurar)",
+            "🎞  Calidad automática: " + if (q >= 2160) "4K" else "${q}p",
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Ajustes")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> askKey()
+                    1 -> askAddon(null)
+                    else -> askQuality()
+                }
+            }
+            .show()
     }
 
-    private fun openAuto(s: Source, item: TmdbItem) {
-        WebActivity.open(
-            this, searchUrl(s, item.title), s.id, s.name,
-            title = item.title, poster = item.poster, auto = true, year = item.year, isTv = item.isTv,
-        )
+    private fun askAddon(then: (() -> Unit)?) {
+        val input = EditText(this).apply {
+            hint = "https://…/manifest.json"
+            setText(Store.torrentAddon)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+        }
+        val info = TextView(this).apply {
+            text = "Pega el enlace del manifest de tu add-on de torrents de Stremio (por ejemplo el de Torrentio que ya configuraste). " +
+                "Con él la app busca el torrent de cada película o episodio y lo reproduce mientras se descarga."
+            setTextColor(Color.LTGRAY)
+            textSize = 13f
+            setPadding(0, 0, 0, 16)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(info)
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Add-on de torrents")
+            .setView(box)
+            .setPositiveButton("Guardar") { _, _ ->
+                val v = input.text.toString().trim()
+                Store.torrentAddon = if (v.isEmpty()) "" else TorrentAddon.normalize(v)
+                if (v.isNotEmpty()) then?.invoke()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun askQuality() {
+        val values = intArrayOf(2160, 1080, 720)
+        val labels = arrayOf("4K (necesita internet rápido)", "1080p (recomendado)", "720p (arranca más rápido)")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Calidad al reproducir directo")
+            .setSingleChoiceItems(labels, values.indexOf(Store.torrentQuality).coerceAtLeast(1)) { d, which ->
+                Store.torrentQuality = values[which]
+                d.dismiss()
+            }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ detalle y torrents
+
+    /** Toque: busca el mejor torrent y lo reproduce directo. En series primero se elige el episodio. */
+    private fun playDirect(item: TmdbItem) {
+        if (item.isTv) pickEpisode(item) { s, e, name -> findTorrents(item, s, e, name, auto = true) }
+        else findTorrents(item, null, null, null, auto = true)
     }
 
     private fun showDetail(item: TmdbItem) {
@@ -255,28 +301,131 @@ class CatalogActivity : AppCompatActivity() {
 
         val dialog = MaterialAlertDialogBuilder(this).setView(view).setNegativeButton("Cerrar", null).create()
         val sites = view.findViewById<LinearLayout>(R.id.sites)
-        val webSources = Store.sources().filter { it.type == SourceType.WEB }
-        for (s in webSources) {
-            addSiteButton(sites, (if (item.isTv) "🌐  " else "▶  ") + s.name) {
+        if (item.isTv) {
+            addSiteButton(sites, "▶  Elegir episodio y reproducir") {
                 dialog.dismiss()
-                openAuto(s, item)
+                pickEpisode(item) { s, e, name -> findTorrents(item, s, e, name, auto = true) }
+            }
+            addSiteButton(sites, "🧲  Elegir episodio y ver torrents") {
+                dialog.dismiss()
+                pickEpisode(item) { s, e, name -> findTorrents(item, s, e, name, auto = false) }
+            }
+        } else {
+            addSiteButton(sites, "▶  Reproducir (mejor torrent)") {
+                dialog.dismiss()
+                findTorrents(item, null, null, null, auto = true)
+            }
+            addSiteButton(sites, "🧲  Ver todos los torrents") {
+                dialog.dismiss()
+                findTorrents(item, null, null, null, auto = false)
             }
         }
-        if (Store.sources().any { it.type != SourceType.WEB }) {
+        if (Store.sources().isNotEmpty()) {
             addSiteButton(sites, "📋  Mis listas M3U / Xtream") {
                 dialog.dismiss()
                 searchLists(item)
             }
         }
-        if (webSources.isEmpty()) {
-            sites.addView(TextView(this).apply {
-                text = "Agrega un sitio web en «+ Fuente» para buscar ahí."
-                setTextColor(Color.LTGRAY)
-                textSize = 13f
-            })
-        }
         dialog.show()
         sites.getChildAt(0)?.requestFocus()
+    }
+
+    /** Temporada → episodio. */
+    private fun pickEpisode(item: TmdbItem, onPick: (Int, Int, String) -> Unit) {
+        loading.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val seasons = runCatching { Tmdb.seasons(item.id) }.getOrElse { emptyList() }
+            loading.visibility = View.GONE
+            if (seasons.isEmpty()) {
+                Toast.makeText(this@CatalogActivity, "No se encontraron temporadas", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            MaterialAlertDialogBuilder(this@CatalogActivity)
+                .setTitle(item.title)
+                .setItems(seasons.map { "${it.name}  ·  ${it.episodes} episodios" }.toTypedArray()) { _, which ->
+                    val season = seasons[which]
+                    loading.visibility = View.VISIBLE
+                    lifecycleScope.launch {
+                        val eps = runCatching { Tmdb.episodes(item.id, season.number) }.getOrElse { emptyList() }
+                            .ifEmpty { (1..season.episodes).map { Tmdb.Episode(it, "") } }
+                        loading.visibility = View.GONE
+                        MaterialAlertDialogBuilder(this@CatalogActivity)
+                            .setTitle("${item.title} · ${season.name}")
+                            .setItems(eps.map { e -> "${e.number}. ${e.name.ifEmpty { "Episodio ${e.number}" }}" }.toTypedArray()) { _, i ->
+                                onPick(season.number, eps[i].number, eps[i].name)
+                            }
+                            .show()
+                    }
+                }
+                .show()
+        }
+    }
+
+    /** Busca los torrents del título en el add-on. auto = elige el mejor y lo reproduce. */
+    private fun findTorrents(item: TmdbItem, season: Int?, episode: Int?, epName: String?, auto: Boolean) {
+        if (!TorrentAddon.configured()) {
+            askAddon { findTorrents(item, season, episode, epName, auto) }
+            return
+        }
+        val label = if (season != null) "T$season E$episode" else item.title
+        loading.visibility = View.VISIBLE
+        Toast.makeText(this, "Buscando torrents de «$label»…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val result = runCatching {
+                val imdb = Tmdb.imdbId(item)
+                TorrentAddon.search(imdb, season, episode)
+            }
+            loading.visibility = View.GONE
+            val list = result.getOrElse {
+                MaterialAlertDialogBuilder(this@CatalogActivity)
+                    .setTitle("No se pudo buscar")
+                    .setMessage(it.message ?: "Error")
+                    .setPositiveButton("Cambiar add-on") { _, _ -> askAddon(null) }
+                    .setNegativeButton("Cerrar", null)
+                    .show()
+                return@launch
+            }
+            if (list.isEmpty()) {
+                Toast.makeText(this@CatalogActivity, "No hay torrents para «$label»", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (auto) {
+                val best = TorrentAddon.best(list) ?: return@launch
+                Toast.makeText(this@CatalogActivity, "▶ ${best.qualityLabel} · ${best.sizeLabel} · 👤 ${best.seeders}", Toast.LENGTH_SHORT).show()
+                playTorrent(item, season, episode, epName, best)
+                return@launch
+            }
+            val sorted = TorrentAddon.sorted(list).take(80)
+            val labels = sorted.map { t ->
+                val top = listOfNotNull(
+                    t.qualityLabel,
+                    t.sizeLabel.ifEmpty { null },
+                    if (t.url != null) "⚡ directo" else "👤 ${t.seeders}",
+                    t.provider.ifEmpty { null },
+                ).joinToString("  ·  ")
+                "$top\n${t.title}"
+            }.toTypedArray()
+            MaterialAlertDialogBuilder(this@CatalogActivity)
+                .setTitle("Torrents · $label")
+                .setItems(labels) { _, which -> playTorrent(item, season, episode, epName, sorted[which]) }
+                .show()
+        }
+    }
+
+    private fun playTorrent(item: TmdbItem, season: Int?, episode: Int?, epName: String?, t: TorrentResult) {
+        val tv = season != null && episode != null
+        val title = if (tv) "${item.title} · T$season E$episode" + (epName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else item.title
+        val entry = MediaEntry(
+            key = if (t.url != null) t.url else "bt:${t.infoHash}:${t.fileIdx}",
+            title = title,
+            url = t.url ?: "",
+            logo = item.poster,
+            group = "${t.qualityLabel}${if (t.sizeLabel.isNotEmpty()) " · " + t.sizeLabel else ""}",
+            kind = if (tv) ItemKind.EPISODE else ItemKind.MOVIE,
+            torrent = if (t.url == null) t.magnet(title) else null,
+            fileIdx = t.fileIdx,
+        )
+        PlayerActivity.start(this, listOf(entry), 0)
     }
 
     private fun addSiteButton(parent: LinearLayout, label: String, onClick: () -> Unit) {
@@ -300,7 +449,7 @@ class CatalogActivity : AppCompatActivity() {
         Toast.makeText(this, "Buscando «${item.title}» en tus listas…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val found = ArrayList<MediaEntry>()
-            for (s in Store.sources().filter { it.type != SourceType.WEB }) {
+            for (s in Store.sources()) {
                 val cat = runCatching { Repository.load(s) }.getOrNull() ?: continue
                 cat.sections.values.flatten().forEach { g ->
                     g.items.forEach { e ->

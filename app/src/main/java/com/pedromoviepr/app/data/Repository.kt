@@ -61,7 +61,6 @@ object Repository {
         val catalog = when (source.type) {
             SourceType.M3U -> loadM3u(source)
             SourceType.XTREAM -> loadXtream(source)
-            SourceType.WEB -> throw Exception("Los sitios web se abren en el navegador")
         }
         cache[source.id] = catalog
         catalog

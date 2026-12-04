@@ -17,15 +17,17 @@ object Store {
     // ---------- Fuentes ----------
 
     fun sources(): List<Source> {
-        val arr = JSONArray(prefs.getString("sources", "[]"))
-        val list = (0 until arr.length()).map { Source.fromJson(arr.getJSONObject(it)) }
+        val list = rawSources()
         // Favoritas primero; dentro de cada bloque se respeta el orden guardado.
         return list.filter { it.favorite } + list.filterNot { it.favorite }
     }
 
     private fun rawSources(): MutableList<Source> {
         val arr = JSONArray(prefs.getString("sources", "[]"))
-        return (0 until arr.length()).map { Source.fromJson(arr.getJSONObject(it)) }.toMutableList()
+        // Los antiguos "sitios web" ya no existen: se ignoran.
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("type") != "WEB" }
+            .map { Source.fromJson(it) }.toMutableList()
     }
 
     private fun saveSources(list: List<Source>) {
@@ -66,7 +68,10 @@ object Store {
     fun history(): List<HistoryEntry> {
         val arr = JSONArray(prefs.getString("history", "[]"))
         return (0 until arr.length()).mapNotNull {
-            runCatching { HistoryEntry.fromJson(arr.getJSONObject(it)) }.getOrNull()
+            val o = arr.getJSONObject(it)
+            // Lo que se vio en los antiguos sitios web ya no se puede reabrir.
+            if (o.optJSONObject("item")?.optString("pageUrl").isNullOrEmpty().not()) return@mapNotNull null
+            runCatching { HistoryEntry.fromJson(o) }.getOrNull()
         }.sortedByDescending { it.updated }
     }
 
@@ -110,6 +115,18 @@ object Store {
     var tmdbKey: String
         get() = prefs.getString("tmdb_key", "") ?: ""
         set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
+
+    // ---------- Torrents ----------
+
+    /** Add-on de Stremio que devuelve torrents (por ejemplo tu enlace de Torrentio). */
+    var torrentAddon: String
+        get() = prefs.getString("torrent_addon", "") ?: ""
+        set(v) = prefs.edit().putString("torrent_addon", v.trim()).apply()
+
+    /** Calidad máxima al elegir el torrent automáticamente (2160, 1080, 720). */
+    var torrentQuality: Int
+        get() = prefs.getInt("torrent_quality", 1080)
+        set(v) = prefs.edit().putInt("torrent_quality", v).apply()
 
     var subtitleLanguage: String
         get() = prefs.getString("sub_lang", "es") ?: "es"

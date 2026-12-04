@@ -134,7 +134,6 @@ class SourceAdapter(
         h.name.text = s.name
         val type = when (s.type) {
             SourceType.XTREAM -> "Xtream"
-            SourceType.WEB -> "Sitio web"
             SourceType.M3U -> "M3U"
         }
         h.detail.text = "$type · ${s.plays} reproducciones"
