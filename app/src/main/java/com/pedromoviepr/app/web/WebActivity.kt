@@ -536,45 +536,49 @@ class WebActivity : AppCompatActivity() {
     }.getOrNull()
 
     /** Busca en la página de resultados el enlace que mejor coincide con el título. */
-    private val findResult: Runnable = Runnable {
-        if (auto != Auto.OPEN) return@Runnable
-        val js = FIND_JS + "(" + JSONObject.quote(knownTitle ?: "") + "," + JSONObject.quote(autoYear ?: "") + ")"
-        webView.evaluateJavascript(js) { raw ->
-            if (auto != Auto.OPEN) return@evaluateJavascript
-            val o = jsResult(raw)
-            val url = o?.optString("url")?.takeIf { it.startsWith("http") }
-            val score = o?.optDouble("score", 0.0) ?: 0.0
-            if (url != null && score >= 0.99) {
-                if (autoTv) {
-                    stopAuto("Escoge la temporada y el episodio")
+    private val findResult: Runnable = object : Runnable {
+        override fun run() {
+            if (auto != Auto.OPEN) return
+            val js = FIND_JS + "(" + JSONObject.quote(knownTitle ?: "") + "," + JSONObject.quote(autoYear ?: "") + ")"
+            webView.evaluateJavascript(js) { raw ->
+                if (auto != Auto.OPEN) return@evaluateJavascript
+                val o = jsResult(raw)
+                val url = o?.optString("url")?.takeIf { it.startsWith("http") }
+                val score = o?.optDouble("score", 0.0) ?: 0.0
+                if (url != null && score >= 0.99) {
+                    if (autoTv) {
+                        stopAuto("Escoge la temporada y el episodio")
+                    } else {
+                        auto = Auto.PLAY
+                        setStatus("Abriendo «$knownTitle»…")
+                    }
+                    webView.loadUrl(url)
+                } else if (++autoTries < 4) {
+                    handler.postDelayed(this, 1500) // resultados que cargan con JavaScript
                 } else {
-                    auto = Auto.PLAY
-                    setStatus("Abriendo «$knownTitle»…")
+                    stopAuto("No la encontré en este sitio. Revisa los resultados.")
                 }
-                webView.loadUrl(url)
-            } else if (++autoTries < 4) {
-                handler.postDelayed(findResult, 1500) // resultados que cargan con JavaScript
-            } else {
-                stopAuto("No la encontré en este sitio. Revisa los resultados.")
             }
         }
     }
 
     /** Intenta arrancar el reproductor de la página: play() y un toque real en el iframe o video. */
-    private val tryPlay: Runnable = Runnable {
-        if (auto != Auto.PLAY) return@Runnable
-        autoTries++
-        setStatus("Iniciando el video… ($autoTries)")
-        webView.evaluateJavascript(PLAY_JS) { raw ->
-            if (auto != Auto.PLAY) return@evaluateJavascript
-            val o = jsResult(raw)
-            if (o != null && o.has("x")) {
-                val scale = webView.width / o.optDouble("w", webView.width.toDouble()).coerceAtLeast(1.0)
-                val x = (o.optDouble("x") * scale).toFloat()
-                val y = (o.optDouble("y") * scale).toFloat()
-                handler.postDelayed({ if (auto == Auto.PLAY) tapWeb(x, y) }, 400)
+    private val tryPlay: Runnable = object : Runnable {
+        override fun run() {
+            if (auto != Auto.PLAY) return
+            autoTries++
+            setStatus("Iniciando el video… ($autoTries)")
+            webView.evaluateJavascript(PLAY_JS) { raw ->
+                if (auto != Auto.PLAY) return@evaluateJavascript
+                val o = jsResult(raw)
+                if (o != null && o.has("x")) {
+                    val scale = webView.width / o.optDouble("w", webView.width.toDouble()).coerceAtLeast(1.0)
+                    val x = (o.optDouble("x") * scale).toFloat()
+                    val y = (o.optDouble("y") * scale).toFloat()
+                    handler.postDelayed({ if (auto == Auto.PLAY) tapWeb(x, y) }, 400)
+                }
+                if (autoTries < 7) handler.postDelayed(this, 3500)
             }
-            if (autoTries < 7) handler.postDelayed(tryPlay, 3500)
         }
     }
 
