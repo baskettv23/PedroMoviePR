@@ -2,6 +2,11 @@
 
 Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes. Viene sin contenido: agregas tus propias fuentes.
 
+## Catálogo TMDB
+- Tendencias, populares, estrenos y mejor valoradas de películas y series, más búsqueda
+- Al elegir un título lo busca en tus sitios web (plantilla de búsqueda por sitio, por defecto `/?s={q}`) o en tus listas M3U / Xtream
+- Necesita tu clave gratuita de TMDB (se pide la primera vez)
+
 ## Sitios web
 - Navegador integrado para los sitios de streaming que tú agregues (la app no trae ninguno)
 - Bloquea anuncios, ventanas emergentes y redirecciones

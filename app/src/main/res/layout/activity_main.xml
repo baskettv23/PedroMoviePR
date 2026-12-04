@@ -26,9 +26,14 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/btnCatalog"
+                style="@style/PlayerButton"
+                android:text="Catálogo" />
+
+            <TextView
                 android:id="@+id/btnUrl"
                 style="@style/PlayerButton"
-                android:text="Abrir enlace" />
+                android:text="Enlace" />
 
             <TextView
                 android:id="@+id/btnAdd"

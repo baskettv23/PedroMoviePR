@@ -50,10 +50,20 @@ import java.net.URLEncoder
 class WebActivity : AppCompatActivity() {
 
     companion object {
-        fun open(ctx: Context, url: String, sourceId: String? = null, siteName: String? = null, startPos: Long = -1L) {
+        fun open(
+            ctx: Context,
+            url: String,
+            sourceId: String? = null,
+            siteName: String? = null,
+            startPos: Long = -1L,
+            title: String? = null,
+            poster: String? = null,
+        ) {
             ctx.startActivity(
                 Intent(ctx, WebActivity::class.java)
                     .putExtra("url", url)
+                    .putExtra("title", title)
+                    .putExtra("poster", poster)
                     .putExtra("source", sourceId)
                     .putExtra("site", siteName)
                     .putExtra("start", startPos)
@@ -121,6 +131,8 @@ class WebActivity : AppCompatActivity() {
     private var sourceId: String? = null
     private var siteName: String? = null
     private var userAgent: String = ""
+    private var knownTitle: String? = null
+    private var knownPoster: String? = null
 
     private var cursorMode = false
     private var cx = 0f
@@ -145,6 +157,8 @@ class WebActivity : AppCompatActivity() {
         sourceId = intent.getStringExtra("source")
         siteName = intent.getStringExtra("site")
         startPos = intent.getLongExtra("start", -1L)
+        knownTitle = intent.getStringExtra("title")
+        knownPoster = intent.getStringExtra("poster")
 
         with(webView.settings) {
             javaScriptEnabled = true
@@ -378,12 +392,16 @@ class WebActivity : AppCompatActivity() {
         webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})", null)
         val page = webView.url ?: d.referer ?: d.url
         val pageKey = page.substringBefore('#')
-        val title = webView.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
-            ?: Uri.parse(page).host ?: "Video"
+        val pageTitle = webView.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+        // Si la página es del título buscado en TMDB, se usa su nombre y póster
+        val tmdb = knownTitle?.takeIf { t -> pageTitle == null || simple(pageTitle).contains(simple(t)) }
+        val title = tmdb ?: pageTitle ?: Uri.parse(page).host ?: "Video"
+        val poster = if (tmdb != null) knownPoster else null
         val entry = MediaEntry(
             key = "web|$pageKey",
             title = title,
             url = d.url,
+            logo = poster,
             group = siteName ?: (Uri.parse(page).host ?: ""),
             kind = ItemKind.MOVIE,
             userAgent = userAgent,
@@ -396,6 +414,10 @@ class WebActivity : AppCompatActivity() {
         startPos = -1L
         PlayerActivity.start(this, listOf(entry), 0, pos)
     }
+
+    private fun simple(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]"), "")
 
     // ------------------------------------------------------------------ cursor para el control del TV
 

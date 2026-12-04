@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnAdd).setOnClickListener { editSource(null) }
         findViewById<View>(R.id.btnUrl).setOnClickListener { openUrl() }
+        findViewById<View>(R.id.btnCatalog).setOnClickListener { CatalogActivity.open(this) }
     }
 
     override fun onResume() {
@@ -216,9 +217,11 @@ class MainActivity : AppCompatActivity() {
         val url = view.findViewById<EditText>(R.id.url)
         val user = view.findViewById<EditText>(R.id.user)
         val pass = view.findViewById<EditText>(R.id.pass)
+        val searchTpl = view.findViewById<EditText>(R.id.searchTpl)
 
         fun applyType(id: Int) {
             val xtream = id == R.id.rbXtream
+            searchTpl.visibility = if (id == R.id.rbWeb) View.VISIBLE else View.GONE
             user.visibility = if (xtream) View.VISIBLE else View.GONE
             pass.visibility = if (xtream) View.VISIBLE else View.GONE
             url.hint = when (id) {
@@ -236,6 +239,7 @@ class MainActivity : AppCompatActivity() {
             url.setText(existing.url)
             user.setText(existing.user)
             pass.setText(existing.pass)
+            searchTpl.setText(existing.search)
         }
         applyType(group.checkedRadioButtonId)
 
@@ -265,6 +269,7 @@ class MainActivity : AppCompatActivity() {
                     pass = pass.text.toString().trim(),
                     favorite = existing?.favorite ?: false,
                     plays = existing?.plays ?: 0,
+                    search = if (web) searchTpl.text.toString().trim() else "",
                 )
                 Store.upsertSource(s)
                 refresh()

@@ -107,6 +107,10 @@ object Store {
         get() = prefs.getString("audio_lang", null)
         set(v) = prefs.edit().putString("audio_lang", v).apply()
 
+    var tmdbKey: String
+        get() = prefs.getString("tmdb_key", "") ?: ""
+        set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
+
     var subtitleLanguage: String
         get() = prefs.getString("sub_lang", "es") ?: "es"
         set(v) = prefs.edit().putString("sub_lang", v).apply()

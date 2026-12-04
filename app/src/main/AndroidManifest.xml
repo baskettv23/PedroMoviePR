@@ -32,6 +32,11 @@
             android:windowSoftInputMode="adjustPan" />
 
         <activity
+            android:name=".ui.CatalogActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustPan" />
+
+        <activity
             android:name=".web.WebActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode"
             android:exported="false"

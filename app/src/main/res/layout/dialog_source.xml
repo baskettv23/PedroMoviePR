@@ -91,4 +91,19 @@
         android:textColor="@color/white"
         android:textColorHint="@color/text_dim"
         android:visibility="gone" />
+
+    <EditText
+        android:id="@+id/searchTpl"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/input_bg"
+        android:hint="Búsqueda (opcional): https://sitio.com/?s={q}"
+        android:inputType="textUri"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:textColor="@color/white"
+        android:textColorHint="@color/text_dim"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </LinearLayout>

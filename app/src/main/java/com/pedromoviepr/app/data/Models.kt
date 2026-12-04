@@ -15,8 +15,10 @@ data class Source(
     val pass: String = "",
     val favorite: Boolean = false,
     val plays: Int = 0,
+    val search: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
+        .put("search", search)
         .put("id", id).put("name", name).put("type", type.name).put("url", url)
         .put("user", user).put("pass", pass).put("favorite", favorite).put("plays", plays)
 
@@ -30,6 +32,7 @@ data class Source(
             pass = o.optString("pass"),
             favorite = o.optBoolean("favorite"),
             plays = o.optInt("plays"),
+            search = o.optString("search"),
         )
     }
 }

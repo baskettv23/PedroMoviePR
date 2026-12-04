@@ -26,6 +26,7 @@ import com.pedromoviepr.app.data.Group
 import com.pedromoviepr.app.data.ItemKind
 import com.pedromoviepr.app.data.MediaEntry
 import com.pedromoviepr.app.data.Repository
+import com.pedromoviepr.app.data.SECTION_SERIES
 import com.pedromoviepr.app.data.Source
 import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.player.PlayerActivity
@@ -37,8 +38,8 @@ import java.text.Normalizer
 class BrowseActivity : AppCompatActivity() {
 
     companion object {
-        fun open(ctx: Context, sourceId: String) {
-            ctx.startActivity(Intent(ctx, BrowseActivity::class.java).putExtra("source", sourceId))
+        fun open(ctx: Context, sourceId: String, query: String? = null) {
+            ctx.startActivity(Intent(ctx, BrowseActivity::class.java).putExtra("source", sourceId).putExtra("query", query))
         }
     }
 
@@ -152,6 +153,12 @@ class BrowseActivity : AppCompatActivity() {
                     catalog = cat
                     showMessage(null)
                     buildTabs()
+                    val q = intent.getStringExtra("query")
+                    if (q != null && section.isEmpty()) {
+                        intent.removeExtra("query")
+                        section = if (cat.sections.containsKey(SECTION_SERIES)) SECTION_SERIES else ""
+                        search.setText(q)
+                    }
                     val keep = section.takeIf { cat.sections.containsKey(it) }
                     selectSection(keep ?: cat.sections.keys.first())
                 }
