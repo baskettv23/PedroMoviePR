@@ -34,6 +34,7 @@ import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.data.Tmdb
 import com.pedromoviepr.app.data.TorrentAddon
 import com.pedromoviepr.app.data.TorrentResult
+import com.pedromoviepr.app.data.TorrentSites
 import com.pedromoviepr.app.data.TmdbItem
 import com.pedromoviepr.app.player.PlayerActivity
 import com.pedromoviepr.app.torrent.TorrentEngine
@@ -137,6 +138,7 @@ class CatalogActivity : AppCompatActivity() {
         listTabs.removeAllViews()
         if (query != null) {
             tab(typeTabs, "Resultados: ${query}", true) {}
+            tab(typeTabs, "🧲 Buscar «${query}» en todas las páginas", false) { searchAllSites(query!!) }
             tab(typeTabs, "✕ Limpiar", false) { onBackPressedDispatcher.onBackPressed() }
             return
         }
@@ -222,6 +224,7 @@ class CatalogActivity : AppCompatActivity() {
             "🔑  Clave de TMDB",
             "🧲  Add-ons de torrents" + if (TorrentAddon.configured()) "  (${Store.torrentAddons.size})" else "  (sin configurar)",
             "🎞  Calidad automática: " + if (q >= 2160) "4K" else "${q}p",
+            "🌐  Páginas de torrents integradas",
         )
         MaterialAlertDialogBuilder(this)
             .setTitle("Ajustes")
@@ -229,7 +232,8 @@ class CatalogActivity : AppCompatActivity() {
                 when (which) {
                     0 -> askKey()
                     1 -> askAddon(null)
-                    else -> askQuality()
+                    2 -> askQuality()
+                    else -> askSites()
                 }
             }
             .show()
@@ -272,6 +276,20 @@ class CatalogActivity : AppCompatActivity() {
                 save(TorrentAddon.TORRENTIO_ES)
                 Toast.makeText(this, "Torrentio en español agregado", Toast.LENGTH_SHORT).show()
             }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun askSites() {
+        val sites = TorrentSites.ALL
+        val off = Store.disabledSites.toMutableSet()
+        val checked = BooleanArray(sites.size) { sites[it].id !in off }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Buscar también en")
+            .setMultiChoiceItems(sites.map { it.name }.toTypedArray(), checked) { _, i, on ->
+                if (on) off.remove(sites[i].id) else off.add(sites[i].id)
+            }
+            .setPositiveButton("Guardar") { _, _ -> Store.disabledSites = off }
             .setNegativeButton("Cancelar", null)
             .show()
     }
@@ -389,7 +407,7 @@ class CatalogActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = runCatching {
                 val imdb = Tmdb.imdbId(item)
-                TorrentAddon.search(imdb, season, episode)
+                TorrentAddon.search(imdb, season, episode, item.title, item.originalTitle, item.year)
             }
             loading.visibility = View.GONE
             val list = result.getOrElse {
@@ -430,6 +448,46 @@ class CatalogActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this@CatalogActivity)
                 .setTitle("Torrents · $label")
                 .setItems(labels) { _, which -> playTorrent(item, season, episode, epName, sorted[which], sorted.drop(which + 1).filter { it.url != null || it.seeders > 0 }.take(3)) }
+                .show()
+        }
+    }
+
+    /** Busca lo escrito, tal cual, en todas las páginas de torrents y en los add-ons no hace falta. */
+    private fun searchAllSites(q: String) {
+        loading.visibility = View.VISIBLE
+        Toast.makeText(this, "Buscando «$q» en todas las páginas…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val list = runCatching { TorrentAddon.searchText(q) }.getOrElse { emptyList() }
+            loading.visibility = View.GONE
+            if (list.isEmpty()) {
+                Toast.makeText(this@CatalogActivity, "No se encontraron torrents de «$q»", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val sorted = TorrentAddon.sorted(list).take(100)
+            val labels = sorted.map { t ->
+                val top = listOfNotNull(
+                    t.qualityLabel,
+                    t.sizeLabel.ifEmpty { null },
+                    "👤 ${t.seeders}",
+                    if (t.spanish) "🇪🇸" else null,
+                    t.provider.ifEmpty { null },
+                ).joinToString("  ·  ")
+                "$top\n${t.title}"
+            }.toTypedArray()
+            MaterialAlertDialogBuilder(this@CatalogActivity)
+                .setTitle("Torrents · $q")
+                .setItems(labels) { _, which ->
+                    val t = sorted[which]
+                    val entry = MediaEntry(
+                        key = "bt:${t.infoHash}:-1",
+                        title = t.title,
+                        url = "",
+                        group = "${t.qualityLabel}${if (t.sizeLabel.isNotEmpty()) " · " + t.sizeLabel else ""}",
+                        kind = ItemKind.MOVIE,
+                        torrent = t.magnet(t.title),
+                    )
+                    PlayerActivity.start(this@CatalogActivity, listOf(entry), 0)
+                }
                 .show()
         }
     }

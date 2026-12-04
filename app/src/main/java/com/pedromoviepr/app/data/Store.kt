@@ -130,6 +130,11 @@ object Store {
         }
         set(v) = prefs.edit().putString("torrent_addons", JSONArray(v.map { it.trim() }.filter { it.isNotEmpty() }.distinct()).toString()).apply()
 
+    /** Buscadores integrados apagados por el usuario. */
+    var disabledSites: Set<String>
+        get() = prefs.getStringSet("disabled_sites", emptySet()) ?: emptySet()
+        set(v) = prefs.edit().putStringSet("disabled_sites", v).apply()
+
     /** Calidad máxima al elegir el torrent automáticamente (2160, 1080, 720). */
     var torrentQuality: Int
         get() = prefs.getInt("torrent_quality", 1080)

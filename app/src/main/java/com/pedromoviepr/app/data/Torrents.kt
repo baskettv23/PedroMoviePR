@@ -73,7 +73,7 @@ object TorrentAddon {
     /** Tiempo máximo por add-on. */
     private const val TIMEOUT = 12_000
     /** Si ya llegó algo bueno, no se espera a los demás más de esto. */
-    private const val GRACE = 3_500L
+    private const val GRACE = 5_000L
     private const val CACHE_MS = 30 * 60_000L
 
     private val cache = ConcurrentHashMap<String, Pair<Long, List<TorrentResult>>>()
@@ -86,7 +86,8 @@ object TorrentAddon {
         return u.substringBefore("/manifest.json").trimEnd('/')
     }
 
-    fun configured() = Store.torrentAddons.isNotEmpty()
+    /** Hay de dónde buscar: add-ons o buscadores integrados. */
+    fun configured() = Store.torrentAddons.isNotEmpty() || TorrentSites.ALL.any { it.id !in Store.disabledSites }
 
     private fun label(base: String): String {
         val host = runCatching { java.net.URL(base).host }.getOrDefault(base)
@@ -101,11 +102,14 @@ object TorrentAddon {
         }
     }
 
-    suspend fun search(imdb: String, season: Int? = null, episode: Int? = null): List<TorrentResult> = coroutineScope {
+    suspend fun search(
+        imdb: String, season: Int? = null, episode: Int? = null,
+        title: String = "", originalTitle: String = "", year: String = "",
+    ): List<TorrentResult> = coroutineScope {
         val addons = Store.torrentAddons.map { normalize(it) }.distinct()
-        if (addons.isEmpty()) throw Exception("Agrega un add-on de torrents en Ajustes")
+        if (!configured()) throw Exception("Agrega un add-on de torrents en Ajustes")
         val path = if (season != null && episode != null) "series/$imdb:$season:$episode" else "movie/$imdb"
-        val key = addons.joinToString("|") + "#" + path
+        val key = addons.joinToString("|") + "#" + Store.disabledSites.sorted().joinToString(",") + "#" + path
         cache[key]?.let { (t, list) -> if (System.currentTimeMillis() - t < CACHE_MS && list.isNotEmpty()) return@coroutineScope list }
 
         val firstHit = java.util.concurrent.atomic.AtomicLong(0)
@@ -115,7 +119,12 @@ object TorrentAddon {
                     if (r.getOrNull()?.isNotEmpty() == true) firstHit.compareAndSet(0, System.currentTimeMillis())
                 }
             }
-        }
+        } + if (title.isNotBlank()) listOf(async(Dispatchers.IO) {
+            // Páginas de torrents integradas (Knaben, The Pirate Bay, YTS, EZTV)
+            runCatching { TorrentSites.byTitle(imdb, title, originalTitle, year, season, episode) }.also { r ->
+                if (r.getOrNull()?.isNotEmpty() == true) firstHit.compareAndSet(0, System.currentTimeMillis())
+            }
+        }) else emptyList()
         // Espera a todos, pero si uno ya trajo resultados no se queda esperando por los lentos.
         val start = System.currentTimeMillis()
         while (jobs.any { !it.isCompleted }) {
@@ -179,6 +188,11 @@ object TorrentAddon {
         "(?i)🇪🇸|🇲🇽|🇦🇷|\\b(spanish|espa[nñ]ol|castellano|latino|lat|esp|spa|dual|multi)\\b|mejortorrent|wolfmax|cinecalidad|besttorrents|dontorrent"
     )
 
+    fun isSpanish(t: String) = SPANISH.containsMatchIn(t)
+
+    /** Búsqueda libre por texto en todas las páginas integradas. */
+    suspend fun searchText(query: String): List<TorrentResult> = merge(TorrentSites.byText(query))
+
     private fun parse(s: JSONObject, addon: String): TorrentResult? {
         var hash = s.optString("infoHash").lowercase().takeIf { it.length == 40 }
         val url = s.optString("url").takeIf { it.startsWith("http") }
@@ -214,7 +228,7 @@ object TorrentAddon {
         )
     }
 
-    private fun quality(t: String): Int {
+    fun quality(t: String): Int {
         val s = t.lowercase()
         return when {
             "2160" in s || "4k" in s || "uhd" in s -> 2160

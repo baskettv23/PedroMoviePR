@@ -7,6 +7,8 @@ Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes
 - Toca un título y la app busca sus torrents en tus add-ons de Stremio (Torrentio, Comet, MediaFusion…) a la vez y reproduce el mejor directo
 - Prefiere torrents en español, con suficientes seeders y de tamaño razonable; si uno no arranca, prueba solo el siguiente
 - Guarda las búsquedas 30 minutos y no espera a los add-ons lentos
+- Busca también directo en páginas de torrents, sin add-on: Knaben (1337x, TPB, TorrentGalaxy…), The Pirate Bay, YTS y EZTV
+- Al buscar un texto, el botón «🧲 Buscar en todas las páginas» busca lo que escribiste tal cual
 - En series eliges temporada y episodio; mantén presionado para ver la lista completa de torrents (calidad, tamaño, seeders)
 - Calidad automática configurable (4K, 1080p o 720p) en ⚙ Ajustes
 - También busca el título en tus listas M3U / Xtream
