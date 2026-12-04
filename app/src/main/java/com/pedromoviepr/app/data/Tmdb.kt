@@ -93,10 +93,16 @@ object Tmdb {
     }
 
     /** Código IMDb (tt…) del título: los add-ons de torrents buscan con él. */
+    private val imdbCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     suspend fun imdbId(item: TmdbItem): String = withContext(Dispatchers.IO) {
-        val o = get("${if (item.isTv) "tv" else "movie"}/${item.id}/external_ids")
-        o.optString("imdb_id").takeIf { it.startsWith("tt") }
+        val key = "${if (item.isTv) "tv" else "movie"}/${item.id}"
+        imdbCache[key]?.let { return@withContext it }
+        val o = get("$key/external_ids")
+        val id = o.optString("imdb_id").takeIf { it.startsWith("tt") }
             ?: throw Exception("TMDB no tiene el código IMDb de «${item.title}»")
+        imdbCache[key] = id
+        id
     }
 
     data class Season(val number: Int, val name: String, val episodes: Int)

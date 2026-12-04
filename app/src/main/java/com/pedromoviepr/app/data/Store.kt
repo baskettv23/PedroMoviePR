@@ -118,10 +118,17 @@ object Store {
 
     // ---------- Torrents ----------
 
-    /** Add-on de Stremio que devuelve torrents (por ejemplo tu enlace de Torrentio). */
-    var torrentAddon: String
-        get() = prefs.getString("torrent_addon", "") ?: ""
-        set(v) = prefs.edit().putString("torrent_addon", v.trim()).apply()
+    /** Add-ons de Stremio que devuelven torrents (Torrentio, Comet…). Se consultan todos a la vez. */
+    var torrentAddons: List<String>
+        get() {
+            val arr = JSONArray(prefs.getString("torrent_addons", null) ?: run {
+                // Antes se guardaba uno solo
+                val old = prefs.getString("torrent_addon", "") ?: ""
+                if (old.isBlank()) "[]" else JSONArray(listOf(old)).toString()
+            })
+            return (0 until arr.length()).map { arr.getString(it) }.filter { it.isNotBlank() }
+        }
+        set(v) = prefs.edit().putString("torrent_addons", JSONArray(v.map { it.trim() }.filter { it.isNotEmpty() }.distinct()).toString()).apply()
 
     /** Calidad máxima al elegir el torrent automáticamente (2160, 1080, 720). */
     var torrentQuality: Int

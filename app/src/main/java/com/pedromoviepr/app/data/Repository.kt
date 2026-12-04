@@ -17,12 +17,12 @@ const val SECTION_MOVIES = "Películas"
 const val SECTION_SERIES = "Series"
 
 object Net {
-    fun open(url: String, ua: String = DEFAULT_UA, headers: Map<String, String> = emptyMap()): HttpURLConnection {
+    fun open(url: String, ua: String = DEFAULT_UA, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 30000): HttpURLConnection {
         var current = url
         repeat(5) {
             val c = URL(current).openConnection() as HttpURLConnection
-            c.connectTimeout = 15000
-            c.readTimeout = 30000
+            c.connectTimeout = minOf(15000, timeoutMs)
+            c.readTimeout = timeoutMs
             c.instanceFollowRedirects = true
             c.setRequestProperty("User-Agent", ua)
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
@@ -41,8 +41,8 @@ object Net {
         throw Exception("Demasiadas redirecciones")
     }
 
-    fun text(url: String, ua: String = DEFAULT_UA, headers: Map<String, String> = emptyMap()): String {
-        val c = open(url, ua, headers)
+    fun text(url: String, ua: String = DEFAULT_UA, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 30000): String {
+        val c = open(url, ua, headers, timeoutMs)
         return try {
             c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {

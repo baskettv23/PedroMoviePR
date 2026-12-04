@@ -36,6 +36,7 @@ import com.pedromoviepr.app.data.TorrentAddon
 import com.pedromoviepr.app.data.TorrentResult
 import com.pedromoviepr.app.data.TmdbItem
 import com.pedromoviepr.app.player.PlayerActivity
+import com.pedromoviepr.app.torrent.TorrentEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.Normalizer
@@ -120,6 +121,7 @@ class CatalogActivity : AppCompatActivity() {
 
         updateTabs()
         if (Tmdb.hasKey()) loadPage(1) else askKey()
+        TorrentEngine.warmUp(this)
     }
 
     private fun tab(parent: LinearLayout, label: String, active: Boolean, onClick: () -> Unit) {
@@ -218,7 +220,7 @@ class CatalogActivity : AppCompatActivity() {
         val q = Store.torrentQuality
         val labels = arrayOf(
             "🔑  Clave de TMDB",
-            "🧲  Add-on de torrents" + if (TorrentAddon.configured()) "  ✓" else "  (sin configurar)",
+            "🧲  Add-ons de torrents" + if (TorrentAddon.configured()) "  (${Store.torrentAddons.size})" else "  (sin configurar)",
             "🎞  Calidad automática: " + if (q >= 2160) "4K" else "${q}p",
         )
         MaterialAlertDialogBuilder(this)
@@ -235,15 +237,18 @@ class CatalogActivity : AppCompatActivity() {
 
     private fun askAddon(then: (() -> Unit)?) {
         val input = EditText(this).apply {
-            hint = "https://…/manifest.json"
-            setText(Store.torrentAddon)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://…/manifest.json\n(uno por línea)"
+            setText(Store.torrentAddons.joinToString("\n"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 6
+            textSize = 13f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
         }
         val info = TextView(this).apply {
-            text = "Pega el enlace del manifest de tu add-on de torrents de Stremio (por ejemplo el de Torrentio que ya configuraste). " +
-                "Con él la app busca el torrent de cada película o episodio y lo reproduce mientras se descarga."
+            text = "Pega los enlaces de tus add-ons de torrents de Stremio (Torrentio, Comet, MediaFusion…), uno por línea. " +
+                "La app busca en todos a la vez y elige el mejor torrent."
             setTextColor(Color.LTGRAY)
             textSize = 13f
             setPadding(0, 0, 0, 16)
@@ -254,13 +259,18 @@ class CatalogActivity : AppCompatActivity() {
             addView(info)
             addView(input, LinearLayout.LayoutParams(-1, -2))
         }
+        fun save(extra: String?) {
+            val lines = input.text.toString().split('\n', ' ', ',').map { it.trim() }.filter { it.length > 8 } + listOfNotNull(extra)
+            Store.torrentAddons = lines.map { TorrentAddon.normalize(it) }
+            if (Store.torrentAddons.isNotEmpty()) then?.invoke()
+        }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Add-on de torrents")
+            .setTitle("Add-ons de torrents")
             .setView(box)
-            .setPositiveButton("Guardar") { _, _ ->
-                val v = input.text.toString().trim()
-                Store.torrentAddon = if (v.isEmpty()) "" else TorrentAddon.normalize(v)
-                if (v.isNotEmpty()) then?.invoke()
+            .setPositiveButton("Guardar") { _, _ -> save(null) }
+            .setNeutralButton("+ Torrentio español") { _, _ ->
+                save(TorrentAddon.TORRENTIO_ES)
+                Toast.makeText(this, "Torrentio en español agregado", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -287,6 +297,7 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     private fun showDetail(item: TmdbItem) {
+        prefetch(item)
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_detail, null)
         view.findViewById<ImageView>(R.id.backdrop).load(item.backdrop ?: item.poster)
         view.findViewById<TextView>(R.id.title).text = item.title
@@ -331,7 +342,12 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     /** Temporada → episodio. */
+    private fun prefetch(item: TmdbItem) {
+        if (Tmdb.hasKey()) lifecycleScope.launch { runCatching { Tmdb.imdbId(item) } }
+    }
+
     private fun pickEpisode(item: TmdbItem, onPick: (Int, Int, String) -> Unit) {
+        prefetch(item)
         loading.visibility = View.VISIBLE
         lifecycleScope.launch {
             val seasons = runCatching { Tmdb.seasons(item.id) }.getOrElse { emptyList() }
@@ -390,9 +406,14 @@ class CatalogActivity : AppCompatActivity() {
                 return@launch
             }
             if (auto) {
-                val best = TorrentAddon.best(list) ?: return@launch
-                Toast.makeText(this@CatalogActivity, "▶ ${best.qualityLabel} · ${best.sizeLabel} · 👤 ${best.seeders}", Toast.LENGTH_SHORT).show()
-                playTorrent(item, season, episode, epName, best)
+                val ranked = TorrentAddon.ranked(list)
+                val best = ranked.first()
+                Toast.makeText(
+                    this@CatalogActivity,
+                    "▶ ${best.qualityLabel}${if (best.spanish) " · 🇪🇸" else ""} · " + if (best.url != null) "⚡ directo" else "👤 ${best.seeders}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                playTorrent(item, season, episode, epName, best, ranked.drop(1).filter { it.url != null || it.seeders > 0 }.take(4))
                 return@launch
             }
             val sorted = TorrentAddon.sorted(list).take(80)
@@ -401,31 +422,35 @@ class CatalogActivity : AppCompatActivity() {
                     t.qualityLabel,
                     t.sizeLabel.ifEmpty { null },
                     if (t.url != null) "⚡ directo" else "👤 ${t.seeders}",
-                    t.provider.ifEmpty { null },
+                    if (t.spanish) "🇪🇸" else null,
+                    listOf(t.addon, t.provider).filter { it.isNotEmpty() }.distinct().joinToString(" ").ifEmpty { null },
                 ).joinToString("  ·  ")
                 "$top\n${t.title}"
             }.toTypedArray()
             MaterialAlertDialogBuilder(this@CatalogActivity)
                 .setTitle("Torrents · $label")
-                .setItems(labels) { _, which -> playTorrent(item, season, episode, epName, sorted[which]) }
+                .setItems(labels) { _, which -> playTorrent(item, season, episode, epName, sorted[which], sorted.drop(which + 1).filter { it.url != null || it.seeders > 0 }.take(3)) }
                 .show()
         }
     }
 
-    private fun playTorrent(item: TmdbItem, season: Int?, episode: Int?, epName: String?, t: TorrentResult) {
+    private fun playTorrent(
+        item: TmdbItem, season: Int?, episode: Int?, epName: String?,
+        t: TorrentResult, others: List<TorrentResult> = emptyList(),
+    ) {
         val tv = season != null && episode != null
         val title = if (tv) "${item.title} · T$season E$episode" + (epName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else item.title
-        val entry = MediaEntry(
-            key = if (t.url != null) t.url else "bt:${t.infoHash}:${t.fileIdx}",
+        fun entry(r: TorrentResult) = MediaEntry(
+            key = r.url ?: "bt:${r.infoHash}:${r.fileIdx}",
             title = title,
-            url = t.url ?: "",
+            url = r.url ?: "",
             logo = item.poster,
-            group = "${t.qualityLabel}${if (t.sizeLabel.isNotEmpty()) " · " + t.sizeLabel else ""}",
+            group = "${r.qualityLabel}${if (r.sizeLabel.isNotEmpty()) " · " + r.sizeLabel else ""}",
             kind = if (tv) ItemKind.EPISODE else ItemKind.MOVIE,
-            torrent = if (t.url == null) t.magnet(title) else null,
-            fileIdx = t.fileIdx,
+            torrent = if (r.url == null) r.magnet(title) else null,
+            fileIdx = r.fileIdx,
         )
-        PlayerActivity.start(this, listOf(entry), 0)
+        PlayerActivity.start(this, listOf(entry(t)), 0, alternates = others.map { entry(it) })
     }
 
     private fun addSiteButton(parent: LinearLayout, label: String, onClick: () -> Unit) {

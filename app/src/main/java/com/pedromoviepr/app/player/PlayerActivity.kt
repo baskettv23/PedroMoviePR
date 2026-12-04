@@ -80,9 +80,12 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         private var pendingQueue: List<MediaEntry> = emptyList()
+        private var pendingAlternates: List<MediaEntry> = emptyList()
 
-        fun start(ctx: Context, items: List<MediaEntry>, index: Int, startPos: Long = -1L) {
+        /** [alternates]: otros torrents del mismo título por si el primero no arranca. */
+        fun start(ctx: Context, items: List<MediaEntry>, index: Int, startPos: Long = -1L, alternates: List<MediaEntry> = emptyList()) {
             pendingQueue = items
+            pendingAlternates = alternates
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
                     .putExtra("index", index)
@@ -143,6 +146,7 @@ class PlayerActivity : AppCompatActivity() {
     private var lastSeekMax = -1
     private var altTried = false
     private var torrentJob: Job? = null
+    private var alternates: MutableList<MediaEntry> = mutableListOf()
 
     private val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustar",
@@ -175,6 +179,8 @@ class PlayerActivity : AppCompatActivity() {
         bindViews()
 
         items = pendingQueue.toMutableList()
+        alternates = pendingAlternates.toMutableList()
+        pendingAlternates = emptyList()
         index = intent.getIntExtra("index", 0)
         val startPos = intent.getLongExtra("start", -1L)
         val data = intent.data
@@ -382,11 +388,24 @@ class PlayerActivity : AppCompatActivity() {
             speedText.text = "Conectando…"
             torrentJob = lifecycleScope.launch {
                 runCatching {
-                    TorrentEngine.open(this@PlayerActivity, magnet, item.fileIdx) { msg -> runOnUiThread { speedText.text = msg } }
+                    val more = alternates.isNotEmpty()
+                    TorrentEngine.open(
+                        this@PlayerActivity, magnet, item.fileIdx,
+                        metaTimeoutMs = if (more) 20_000 else 90_000,
+                        stallMs = if (more) 25_000L else 0L,
+                    ) { msg -> runOnUiThread { speedText.text = msg } }
                 }.onSuccess { local ->
                     startMedia(item, local, pos, true)
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) return@onFailure
+                    if (alternates.isNotEmpty() && !isFinishing) {
+                        // Ese torrent no arranca: se prueba el siguiente mejor sin preguntar
+                        val next = alternates.removeAt(0)
+                        items[index] = next.copy(title = item.title, kind = item.kind)
+                        showOsd("Probando otro torrent (${next.group})…")
+                        play(index, pos)
+                        return@onFailure
+                    }
                     bufferingBox.visibility = View.GONE
                     if (isFinishing) return@onFailure
                     MaterialAlertDialogBuilder(this@PlayerActivity)
@@ -440,6 +459,13 @@ class PlayerActivity : AppCompatActivity() {
         if (!altTried && item.kind == ItemKind.LIVE && item.url.contains("/live/") && item.url.endsWith(".m3u8")) {
             altTried = true
             items[index] = item.copy(url = item.url.removeSuffix(".m3u8") + ".ts")
+            play(index, 0L)
+            return
+        }
+        if (alternates.isNotEmpty() && player.currentPosition < 5_000 && !isFinishing) {
+            val next = alternates.removeAt(0)
+            items[index] = next.copy(title = item.title, kind = item.kind)
+            showOsd("Probando otra fuente (${next.group})…")
             play(index, 0L)
             return
         }

@@ -101,7 +101,21 @@ object TorrentEngine {
      * Abre el torrent y espera hasta que se puede reproducir. Devuelve la dirección local del video.
      * [status] recibe textos para mostrar mientras tanto.
      */
-    suspend fun open(ctx: Context, magnet: String, wantedFile: Int, status: (String) -> Unit): String = withContext(Dispatchers.IO) {
+    /** Arranca la red de torrents de antemano (DHT) para que el primer video empiece antes. */
+    fun warmUp(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread { runCatching { ensureSession(app) } }.start()
+    }
+
+    /**
+     * [metaTimeoutMs]: cuánto esperar la lista de archivos. [stallMs]: si en ese tiempo no baja nada al preparar,
+     * se rinde (para pasar a otro torrent). 0 = sin límite.
+     */
+    suspend fun open(
+        ctx: Context, magnet: String, wantedFile: Int,
+        metaTimeoutMs: Int = 90_000, stallMs: Long = 0,
+        status: (String) -> Unit,
+    ): String = withContext(Dispatchers.IO) {
         val hash = hashOf(magnet)
         val current = handle
         if (current != null && current.isValid && fileIndex >= 0 && current.infoHash().toHex().equals(hash, true) && (wantedFile < 0 || wantedFile == fileIndex)) {
@@ -127,7 +141,7 @@ object TorrentEngine {
             status("Buscando el torrent… $peers peers")
             delay(300)
             waited += 300
-            if (waited > 90_000) throw Exception("No se encontraron peers para este torrent. Prueba otro.")
+            if (waited > metaTimeoutMs) throw NoPeersException("No se encontraron peers para este torrent. Prueba otro.")
         }
         th ?: throw Exception("No se pudo abrir el torrent")
         val ti = th.torrentFile() ?: throw Exception("El torrent no trae la lista de archivos")
@@ -154,10 +168,16 @@ object TorrentEngine {
         val needEnd = (pieceAt(maxOf(0, fileSize - (2L shl 20)))..pieceAt(fileSize - 1)).toList()
         val need = (needStart + needEnd).distinct()
         need.forEachIndexed { i, p -> th.setPieceDeadline(p, i * 100) }
+        var lastBytes = -1L
+        var lastChange = System.currentTimeMillis()
         while (coroutineContext.isActive) {
             val done = need.count { th.havePiece(it) }
             if (done == need.size) break
             val st = th.status()
+            val bytes = st.totalWantedDone()
+            if (bytes != lastBytes) { lastBytes = bytes; lastChange = System.currentTimeMillis() }
+            if (stallMs > 0 && System.currentTimeMillis() - lastChange > stallMs)
+                throw NoPeersException("Este torrent no está bajando.")
             status("Preparando ${done * 100 / need.size}% · ${speed(st.downloadPayloadRate().toLong())} · ${st.numPeers()} peers")
             delay(250)
         }
@@ -249,3 +269,5 @@ object TorrentEngine {
         if (folder != null) Thread { runCatching { Thread.sleep(2000); if (saveDir != folder) folder.deleteRecursively() } }.start()
     }
 }
+
+class NoPeersException(msg: String) : Exception(msg)

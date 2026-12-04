@@ -1,10 +1,14 @@
 package com.pedromoviepr.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Un resultado del add-on: un torrent (infoHash) o un enlace directo (si el add-on usa debrid). */
 data class TorrentResult(
@@ -17,6 +21,8 @@ data class TorrentResult(
     val seeders: Int,
     val size: Long,
     val provider: String,
+    val addon: String = "",
+    val spanish: Boolean = false,
 ) {
     val qualityLabel: String get() = when {
         quality >= 2160 -> "4K"
@@ -38,18 +44,39 @@ data class TorrentResult(
     }
 }
 
-/** Busca torrents en un add-on de Stremio (formato /stream/{tipo}/{id}.json, como Torrentio). */
+/**
+ * Busca torrents en uno o varios add-ons de Stremio (formato /stream/{tipo}/{id}.json: Torrentio, Comet, MediaFusion…).
+ * Consulta todos a la vez, no espera a los lentos y guarda los resultados un rato.
+ */
 object TorrentAddon {
+
+    /** Configuración de Torrentio con las fuentes en español y latino, sin debrid. */
+    const val TORRENTIO_ES = "https://torrentio.strem.fun/providers=yts,eztv,1337x,thepiratebay,kickasstorrents,torrentgalaxy," +
+        "magnetdl,mejortorrent,wolfmax4k,cinecalidad,besttorrents|language=spanish,latino|qualityfilter=scr,cam,unknown"
 
     /** Trackers públicos que se añaden al magnet para encontrar peers más rápido. */
     val TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.demonii.com:1337/announce",
         "udp://open.stealth.si:80/announce",
         "udp://tracker.torrent.eu.org:451/announce",
         "udp://explodie.org:6969/announce",
         "udp://exodus.desync.com:6969/announce",
-        "udp://open.demonii.com:1337/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://opentracker.i2p.rocks:6969/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "https://tracker.tamersunion.org:443/announce",
     )
+
+    /** Tiempo máximo por add-on. */
+    private const val TIMEOUT = 12_000
+    /** Si ya llegó algo bueno, no se espera a los demás más de esto. */
+    private const val GRACE = 3_500L
+    private const val CACHE_MS = 30 * 60_000L
+
+    private val cache = ConcurrentHashMap<String, Pair<Long, List<TorrentResult>>>()
 
     /** Acepta el enlace del manifest, con stremio:// o sin él. */
     fun normalize(raw: String): String {
@@ -59,44 +86,131 @@ object TorrentAddon {
         return u.substringBefore("/manifest.json").trimEnd('/')
     }
 
-    fun configured() = Store.torrentAddon.isNotBlank()
+    fun configured() = Store.torrentAddons.isNotEmpty()
 
-    suspend fun search(imdb: String, season: Int? = null, episode: Int? = null): List<TorrentResult> = withContext(Dispatchers.IO) {
-        val base = normalize(Store.torrentAddon)
-        val path = if (season != null && episode != null) "series/$imdb:$season:$episode" else "movie/$imdb"
-        val o = JSONObject(Net.text("$base/stream/$path.json", headers = mapOf("Accept" to "application/json")))
-        val arr = o.optJSONArray("streams") ?: return@withContext emptyList()
-        (0 until arr.length()).mapNotNull { parse(arr.getJSONObject(it)) }
+    private fun label(base: String): String {
+        val host = runCatching { java.net.URL(base).host }.getOrDefault(base)
+        return when {
+            "torrentio" in host -> "Torrentio"
+            "comet" in host -> "Comet"
+            "mediafusion" in host -> "MediaFusion"
+            "torrentsdb" in host -> "TorrentsDB"
+            "peerflix" in host -> "Peerflix"
+            "torrentclaw" in host -> "TorrentClaw"
+            else -> host.removePrefix("www.").substringBefore('.')
+        }
     }
 
-    private val SEEDS = Regex("👤\\s*(\\d+)")
-    private val SIZE = Regex("💾\\s*([\\d.,]+)\\s*([GM]B)", RegexOption.IGNORE_CASE)
-    private val PROVIDER = Regex("⚙️\\s*(\\S+)")
+    suspend fun search(imdb: String, season: Int? = null, episode: Int? = null): List<TorrentResult> = coroutineScope {
+        val addons = Store.torrentAddons.map { normalize(it) }.distinct()
+        if (addons.isEmpty()) throw Exception("Agrega un add-on de torrents en Ajustes")
+        val path = if (season != null && episode != null) "series/$imdb:$season:$episode" else "movie/$imdb"
+        val key = addons.joinToString("|") + "#" + path
+        cache[key]?.let { (t, list) -> if (System.currentTimeMillis() - t < CACHE_MS && list.isNotEmpty()) return@coroutineScope list }
 
-    private fun parse(s: JSONObject): TorrentResult? {
-        val hash = s.optString("infoHash").lowercase().takeIf { it.length == 40 }
+        val firstHit = java.util.concurrent.atomic.AtomicLong(0)
+        val jobs = addons.map { base ->
+            async(Dispatchers.IO) {
+                runCatching { fetch(base, path) }.also { r ->
+                    if (r.getOrNull()?.isNotEmpty() == true) firstHit.compareAndSet(0, System.currentTimeMillis())
+                }
+            }
+        }
+        // Espera a todos, pero si uno ya trajo resultados no se queda esperando por los lentos.
+        val start = System.currentTimeMillis()
+        while (jobs.any { !it.isCompleted }) {
+            val now = System.currentTimeMillis()
+            val hit = firstHit.get()
+            if (hit > 0 && now - hit > GRACE) break
+            if (now - start > TIMEOUT + 1000) break
+            delay(100)
+        }
+        val done = jobs.filter { it.isCompleted }.map { it.await() }
+        jobs.filter { !it.isCompleted }.forEach { it.cancel() }
+        val merged = merge(done.mapNotNull { it.getOrNull() }.flatten())
+        if (merged.isEmpty()) {
+            val err = done.firstNotNullOfOrNull { it.exceptionOrNull() }
+            if (err != null && done.all { it.isFailure }) throw Exception("Los add-ons no respondieron (${err.message})")
+        } else cache[key] = System.currentTimeMillis() to merged
+        merged
+    }
+
+    private fun fetch(base: String, path: String): List<TorrentResult> {
+        val text = try {
+            Net.text("$base/stream/$path.json", headers = mapOf("Accept" to "application/json"), timeoutMs = TIMEOUT)
+        } catch (e: Exception) {
+            // Torrentio a veces responde 429 si se busca muy seguido: un reintento corto
+            if (e.message?.contains("429") == true) {
+                Thread.sleep(1200)
+                Net.text("$base/stream/$path.json", headers = mapOf("Accept" to "application/json"), timeoutMs = TIMEOUT)
+            } else throw e
+        }
+        val arr = JSONObject(text).optJSONArray("streams") ?: return emptyList()
+        val name = label(base)
+        return (0 until arr.length()).mapNotNull { runCatching { parse(arr.getJSONObject(it), name) }.getOrNull() }
+    }
+
+    /** Une los resultados de todos los add-ons: el mismo torrent sale una vez, con los datos más completos. */
+    private fun merge(all: List<TorrentResult>): List<TorrentResult> {
+        val out = LinkedHashMap<String, TorrentResult>()
+        for (r in all) {
+            val k = r.url ?: "${r.infoHash}:${r.fileIdx}"
+            val prev = out[k]
+            out[k] = if (prev == null) r else prev.copy(
+                seeders = maxOf(prev.seeders, r.seeders),
+                size = if (prev.size > 0) prev.size else r.size,
+                quality = maxOf(prev.quality, r.quality),
+                trackers = (prev.trackers + r.trackers).distinct(),
+                provider = prev.provider.ifEmpty { r.provider },
+                spanish = prev.spanish || r.spanish,
+                fileIdx = if (prev.fileIdx >= 0) prev.fileIdx else r.fileIdx,
+            )
+        }
+        return out.values.toList()
+    }
+
+    private val SEEDS = listOf(
+        Regex("👤\\s*(\\d+)"), Regex("🌱\\s*(\\d+)"), Regex("⬆️?\\s*(\\d+)"),
+        Regex("(?i)seed(?:ers|s)?\\W{0,3}(\\d+)"),
+    )
+    private val SIZE = Regex("([\\d]+(?:[.,]\\d+)?)\\s*(TB|GB|MB|TiB|GiB|MiB)\\b", RegexOption.IGNORE_CASE)
+    private val PROVIDER = Regex("(?:⚙️|🔎|🔍)\\s*([^\\s|]+)")
+    private val SPANISH = Regex(
+        "(?i)🇪🇸|🇲🇽|🇦🇷|\\b(spanish|espa[nñ]ol|castellano|latino|lat|esp|spa|dual|multi)\\b|mejortorrent|wolfmax|cinecalidad|besttorrents|dontorrent"
+    )
+
+    private fun parse(s: JSONObject, addon: String): TorrentResult? {
+        var hash = s.optString("infoHash").lowercase().takeIf { it.length == 40 }
         val url = s.optString("url").takeIf { it.startsWith("http") }
+        // Algunos add-ons mandan el magnet en "url"
+        val magnet = s.optString("url").takeIf { it.startsWith("magnet:") }
+        if (hash == null && magnet != null) hash = Regex("btih:([a-fA-F0-9]{40})").find(magnet)?.groupValues?.get(1)?.lowercase()
         if (hash == null && url == null) return null
         val name = s.optString("name")
         val title = s.optString("title").ifEmpty { s.optString("description") }
-        val all = "$name $title"
+        val hints = s.optJSONObject("behaviorHints")
+        val filename = hints?.optString("filename").orEmpty()
+        val all = "$name $title $filename"
         val trackers = s.optJSONArray("sources")?.let { a ->
             (0 until a.length()).map { a.getString(it) }.filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
         } ?: emptyList()
-        val size = SIZE.find(title)?.let { m ->
+        val size = hints?.optLong("videoSize")?.takeIf { it > 0 } ?: SIZE.find(title)?.let { m ->
             val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: 0.0
-            (n * if (m.groupValues[2].equals("GB", true)) (1L shl 30) else (1L shl 20)).toLong()
-        } ?: s.optJSONObject("behaviorHints")?.optLong("videoSize") ?: 0L
+            val mult = when (m.groupValues[2].uppercase().take(1)) { "T" -> 1L shl 40; "G" -> 1L shl 30; else -> 1L shl 20 }
+            (n * mult).toLong()
+        } ?: 0L
         return TorrentResult(
-            title = title.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { name },
+            title = (filename.ifEmpty { title.lineSequence().firstOrNull()?.trim().orEmpty() }).ifEmpty { name },
             infoHash = hash,
             fileIdx = if (s.has("fileIdx")) s.optInt("fileIdx", -1) else -1,
             url = url,
             trackers = trackers,
             quality = quality(all),
-            seeders = SEEDS.find(title)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+            seeders = SEEDS.firstNotNullOfOrNull { it.find(title)?.groupValues?.get(1)?.toIntOrNull() } ?: 0,
             size = size,
             provider = PROVIDER.find(title)?.groupValues?.get(1) ?: "",
+            addon = addon,
+            spanish = SPANISH.containsMatchIn(all),
         )
     }
 
@@ -106,33 +220,33 @@ object TorrentAddon {
             "2160" in s || "4k" in s || "uhd" in s -> 2160
             "1080" in s -> 1080
             "720" in s -> 720
-            "480" in s || "576" in s -> 480
+            "480" in s || "576" in s || "sd" == s.trim() -> 480
             else -> 0
         }
     }
 
     /**
-     * Elige el mejor para ver al momento: enlaces directos primero, después la mejor calidad
-     * que no pase de la preferida y, dentro de ella, el que tenga más seeders.
+     * Ordena del mejor al peor para ver al momento:
+     * enlaces directos (debrid) → en español → la mejor calidad que no pase de la preferida →
+     * con suficientes seeders → tamaño razonable para torrent → más seeders.
      */
-    fun best(list: List<TorrentResult>): TorrentResult? {
+    fun ranked(list: List<TorrentResult>): List<TorrentResult> {
         val max = Store.torrentQuality
-        val direct = list.filter { it.url != null }
-        val pool = direct.ifEmpty { list.filter { it.infoHash != null && it.seeders > 0 }.ifEmpty { list } }
-        val fits = pool.filter { it.quality <= max }.ifEmpty { pool }
-        // Pocas fuentes = arranca lento: se prefiere bajar un escalón antes que un torrent con 1–2 seeders.
-        val healthy = fits.filter { it.url != null || it.seeders >= 5 }.ifEmpty { fits }
-        return healthy.maxWithOrNull(compareBy<TorrentResult> { it.quality }.thenBy { it.seeders })
-    }
-
-    /** Orden para la lista: los mejores para ver al momento arriba. */
-    fun sorted(list: List<TorrentResult>): List<TorrentResult> {
-        val max = Store.torrentQuality
+        val maxTorrentSize = when { max >= 2160 -> 40L shl 30; max >= 1080 -> 12L shl 30; else -> 4L shl 30 }
         return list.sortedWith(
             compareByDescending<TorrentResult> { it.url != null }
+                .thenByDescending { it.url != null || it.seeders > 0 }
+                .thenByDescending { it.spanish && (it.url != null || it.seeders >= 3) }
                 .thenByDescending { it.quality <= max }
+                .thenByDescending { it.url != null || it.seeders >= 8 }
                 .thenByDescending { it.quality }
+                .thenByDescending { it.url != null || it.size in 1..maxTorrentSize }
                 .thenByDescending { it.seeders }
         )
     }
+
+    fun best(list: List<TorrentResult>): TorrentResult? = ranked(list).firstOrNull()
+
+    /** Orden para la lista completa. */
+    fun sorted(list: List<TorrentResult>): List<TorrentResult> = ranked(list)
 }
