@@ -140,6 +140,11 @@ object Store {
         get() = prefs.getInt("torrent_quality", 1080)
         set(v) = prefs.edit().putInt("torrent_quality", v).apply()
 
+    /** Cargar solo subtítulos en español de OpenSubtitles cuando el audio no es español. */
+    var autoSubtitles: Boolean
+        get() = prefs.getBoolean("auto_subs", true)
+        set(v) = prefs.edit().putBoolean("auto_subs", v).apply()
+
     var subtitleLanguage: String
         get() = prefs.getString("sub_lang", "es") ?: "es"
         set(v) = prefs.edit().putString("sub_lang", v).apply()

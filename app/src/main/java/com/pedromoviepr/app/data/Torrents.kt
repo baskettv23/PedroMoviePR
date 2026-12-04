@@ -92,6 +92,7 @@ object TorrentAddon {
     private fun label(base: String): String {
         val host = runCatching { java.net.URL(base).host }.getOrDefault(base)
         return when {
+            "torrentio" in host && "cinecalidad" in base -> "Español"
             "torrentio" in host -> "Torrentio"
             "comet" in host -> "Comet"
             "mediafusion" in host -> "MediaFusion"
@@ -106,7 +107,7 @@ object TorrentAddon {
         imdb: String, season: Int? = null, episode: Int? = null,
         title: String = "", originalTitle: String = "", year: String = "",
     ): List<TorrentResult> = coroutineScope {
-        val addons = Store.torrentAddons.map { normalize(it) }.distinct()
+        val addons = (Store.torrentAddons.map { normalize(it) } + TorrentSites.builtinAddons()).distinct()
         if (!configured()) throw Exception("Agrega un add-on de torrents en Ajustes")
         val path = if (season != null && episode != null) "series/$imdb:$season:$episode" else "movie/$imdb"
         val key = addons.joinToString("|") + "#" + Store.disabledSites.sorted().joinToString(",") + "#" + path

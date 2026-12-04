@@ -64,6 +64,7 @@ class CatalogActivity : AppCompatActivity() {
     private var page = 1
     private var endReached = false
     private var job: Job? = null
+    private val imdbOf = HashMap<Pair<Boolean, Int>, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -407,6 +408,7 @@ class CatalogActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = runCatching {
                 val imdb = Tmdb.imdbId(item)
+                imdbOf[item.isTv to item.id] = imdb
                 TorrentAddon.search(imdb, season, episode, item.title, item.originalTitle, item.year)
             }
             loading.visibility = View.GONE
@@ -496,6 +498,7 @@ class CatalogActivity : AppCompatActivity() {
         item: TmdbItem, season: Int?, episode: Int?, epName: String?,
         t: TorrentResult, others: List<TorrentResult> = emptyList(),
     ) {
+        val imdb = imdbOf[item.isTv to item.id]
         val tv = season != null && episode != null
         val title = if (tv) "${item.title} · T$season E$episode" + (epName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else item.title
         fun entry(r: TorrentResult) = MediaEntry(
@@ -507,6 +510,9 @@ class CatalogActivity : AppCompatActivity() {
             kind = if (tv) ItemKind.EPISODE else ItemKind.MOVIE,
             torrent = if (r.url == null) r.magnet(title) else null,
             fileIdx = r.fileIdx,
+            imdb = imdb,
+            season = season ?: 0,
+            episode = episode ?: 0,
         )
         PlayerActivity.start(this, listOf(entry(t)), 0, alternates = others.map { entry(it) })
     }

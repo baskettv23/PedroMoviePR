@@ -23,6 +23,11 @@ object TorrentSites {
     data class Site(val id: String, val name: String)
 
     val ALL = listOf(
+        Site("cinecalidad", "🇲🇽 Cinecalidad (latino)"),
+        Site("mejortorrent", "🇪🇸 MejorTorrent"),
+        Site("wolfmax4k", "🇪🇸 Wolfmax4k / WolfTorrent"),
+        Site("besttorrents", "🇪🇸 BestTorrents"),
+        Site("peerflix", "🇪🇸 Peerflix (DonTorrent, MejorTorrent, Wolfmax4k…)"),
         Site("knaben", "Knaben (1337x, TPB, TorrentGalaxy…)"),
         Site("tpb", "The Pirate Bay"),
         Site("yts", "YTS (películas)"),
@@ -30,6 +35,19 @@ object TorrentSites {
     )
 
     private fun enabled(id: String) = id !in Store.disabledSites
+
+    /** Páginas en español: Torrentio las tiene integradas como proveedores. */
+    private val SPANISH_PROVIDERS = listOf("cinecalidad", "mejortorrent", "wolfmax4k", "besttorrents")
+
+    /**
+     * Add-ons que hacen de puente hacia las páginas en español (sus webs cambian de dominio a menudo,
+     * los add-ons se mantienen al día). Se consultan junto a los add-ons del usuario.
+     */
+    fun builtinAddons(): List<String> = buildList {
+        val providers = SPANISH_PROVIDERS.filter { enabled(it) }
+        if (providers.isNotEmpty()) add("https://torrentio.strem.fun/providers=${providers.joinToString(",")}|language=latino,spanish")
+        if (enabled("peerflix")) add("https://peerflix.mov")
+    }
 
     /** Búsqueda de un título concreto (desde el catálogo de TMDB). */
     suspend fun byTitle(

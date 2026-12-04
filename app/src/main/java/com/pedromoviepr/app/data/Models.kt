@@ -50,9 +50,14 @@ data class MediaEntry(
     val torrent: String? = null,
     /** Archivo dentro del torrent (-1 = el video más grande). */
     val fileIdx: Int = -1,
+    /** Código IMDb y episodio: sirven para buscar subtítulos en OpenSubtitles. */
+    val imdb: String? = null,
+    val season: Int = 0,
+    val episode: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("cookie", cookie ?: "").put("torrent", torrent ?: "").put("fileIdx", fileIdx)
+        .put("imdb", imdb ?: "").put("season", season).put("episode", episode)
         .put("key", key).put("title", title).put("url", url).put("logo", logo ?: "")
         .put("group", group).put("kind", kind.name).put("seriesId", seriesId ?: "")
         .put("ua", userAgent ?: "").put("referer", referer ?: "").put("sourceId", sourceId ?: "")
@@ -72,6 +77,9 @@ data class MediaEntry(
             cookie = o.optString("cookie").ifEmpty { null },
             torrent = o.optString("torrent").ifEmpty { null },
             fileIdx = o.optInt("fileIdx", -1),
+            imdb = o.optString("imdb").ifEmpty { null },
+            season = o.optInt("season"),
+            episode = o.optInt("episode"),
         )
     }
 }

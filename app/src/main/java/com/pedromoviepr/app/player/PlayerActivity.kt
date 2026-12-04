@@ -67,6 +67,7 @@ import com.pedromoviepr.app.data.HistoryEntry
 import com.pedromoviepr.app.data.ItemKind
 import com.pedromoviepr.app.data.MediaEntry
 import com.pedromoviepr.app.data.Net
+import com.pedromoviepr.app.data.OpenSubtitles
 import com.pedromoviepr.app.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -147,6 +148,7 @@ class PlayerActivity : AppCompatActivity() {
     private var altTried = false
     private var torrentJob: Job? = null
     private var alternates: MutableList<MediaEntry> = mutableListOf()
+    private var autoSubsDone = false
 
     private val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustar",
@@ -331,7 +333,10 @@ class PlayerActivity : AppCompatActivity() {
             if (isPlaying) scheduleHide() else showControls(keepFocus = true)
         }
 
-        override fun onTracksChanged(tracks: Tracks) = updateTrackButtons()
+        override fun onTracksChanged(tracks: Tracks) {
+            updateTrackButtons()
+            maybeAutoSubtitles(tracks)
+        }
 
         override fun onCues(cueGroup: CueGroup) {
             if (externalCues != null) return
@@ -379,6 +384,7 @@ class PlayerActivity : AppCompatActivity() {
             if (pos > 0) showOsd("Reanudando desde ${fmt(pos)}")
         }
 
+        autoSubsDone = false
         torrentJob?.cancel()
         val magnet = item.torrent
         if (magnet != null) {
@@ -843,7 +849,9 @@ class PlayerActivity : AppCompatActivity() {
         if (externalCues != null) labels.add("✓  Subtítulo externo cargado")
         val urlIdx = labels.size; labels.add("     Cargar subtítulo desde enlace…")
         val fileIdx = labels.size; labels.add("     Cargar archivo .srt / .vtt…")
+        val osIdx = labels.size; labels.add("     🔎 Buscar en OpenSubtitles…")
         val syncIdx = labels.size; labels.add("     Sincronizar  (${fmtDelay(subDelay)})")
+        val autoIdx = labels.size; labels.add("     Español automático si el audio no es español: " + if (Store.autoSubtitles) "Sí" else "No")
 
         dialog("Subtítulos")
             .setItems(labels.toTypedArray()) { _, which ->
@@ -859,10 +867,67 @@ class PlayerActivity : AppCompatActivity() {
                     which == fileIdx -> runCatching { pickSubtitle.launch(arrayOf("*/*")) }
                         .onFailure { showOsd("Este dispositivo no tiene selector de archivos") }
                     which == syncIdx -> showSyncDialog()
+                    which == osIdx -> openSubtitles(auto = false)
+                    which == autoIdx -> {
+                        Store.autoSubtitles = !Store.autoSubtitles
+                        showOsd("Subtítulos automáticos: " + if (Store.autoSubtitles) "activados" else "desactivados")
+                    }
                 }
                 updateTrackButtons()
             }
             .show()
+    }
+
+    private fun isSpanishLang(l: String?) = l?.lowercase()?.let { it.startsWith("es") || it.startsWith("spa") || it == "spl" } == true
+
+    /** Si el audio está en otro idioma y el video no trae subtítulos en español, se buscan en OpenSubtitles. */
+    private fun maybeAutoSubtitles(tracks: Tracks) {
+        if (autoSubsDone || !Store.autoSubtitles || externalCues != null) return
+        val item = current
+        if (item.kind == ItemKind.LIVE) return
+        val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audio.isEmpty()) return
+        autoSubsDone = true
+        val audioLang = selectedFormat(C.TRACK_TYPE_AUDIO)?.language
+        if (audioLang == null || audioLang == "und" || isSpanishLang(audioLang)) return
+        val hasSpanishText = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.any { g ->
+            (0 until g.length).any { isSpanishLang(g.getTrackFormat(it).language) }
+        }
+        if (hasSpanishText) return
+        openSubtitles(auto = true)
+    }
+
+    /** Busca subtítulos en OpenSubtitles. auto = carga el primero en español sin preguntar. */
+    private fun openSubtitles(auto: Boolean) {
+        val item = current
+        if (!auto) showOsd("Buscando subtítulos…")
+        lifecycleScope.launch {
+            val ref = if (item.imdb != null) Triple(item.imdb, item.season, item.episode)
+            else runCatching { OpenSubtitles.resolve(item.title) }.getOrNull()
+            if (ref == null) {
+                if (!auto) showOsd("No se pudo identificar el título para buscar subtítulos")
+                return@launch
+            }
+            val subs = runCatching { OpenSubtitles.search(ref.first, ref.second, ref.third) }.getOrElse { emptyList() }
+            if (current !== item && current.key != item.key) return@launch
+            if (subs.isEmpty()) {
+                if (!auto) showOsd("OpenSubtitles no tiene subtítulos para este título")
+                return@launch
+            }
+            if (auto) {
+                val es = subs.firstOrNull { OpenSubtitles.isSpanish(it.lang) } ?: return@launch
+                showOsd("Subtítulos en español de OpenSubtitles")
+                loadSubtitleFrom { Net.text(es.url) }
+                return@launch
+            }
+            val shown = subs.take(80)
+            dialog("OpenSubtitles")
+                .setItems(shown.map { "${it.langLabel}\n${it.name}" }.toTypedArray()) { _, which ->
+                    val sub = shown[which]
+                    loadSubtitleFrom { Net.text(sub.url) }
+                }
+                .show()
+        }
     }
 
     private fun disableSubtitles() {
