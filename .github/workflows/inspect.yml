@@ -1,0 +1,24 @@
+name: Inspect TDLib
+on:
+  push:
+    branches: [ tdlib-inspect ]
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          curl -s https://repo1.maven.org/maven2/io/github/tdlib-android/core/maven-metadata.xml
+          V=$(curl -s https://repo1.maven.org/maven2/io/github/tdlib-android/core/maven-metadata.xml | grep -oP '(?<=<release>)[^<]+')
+          echo "VERSION=$V"
+          curl -sLo core.aar https://repo1.maven.org/maven2/io/github/tdlib-android/core/$V/core-$V.aar
+          curl -s https://repo1.maven.org/maven2/io/github/tdlib-android/core/$V/core-$V.pom
+          mkdir x && cd x && unzip -q ../core.aar && ls -R | grep -v "^$" | head -40
+          unzip -q -o classes.jar -d cls
+          ls cls/org/drinkless/tdlib/ | head
+          cd cls
+          for c in Client 'TdApi$SetTdlibParameters' 'TdApi$SearchMessages' 'TdApi$SearchChatMessages' 'TdApi$Message' 'TdApi$MessageText' 'TdApi$FormattedText' 'TdApi$MessageDocument' 'TdApi$Document' 'TdApi$File' 'TdApi$LocalFile' 'TdApi$FoundMessages' 'TdApi$DownloadFile' 'TdApi$SetAuthenticationPhoneNumber' 'TdApi$CheckAuthenticationCode' 'TdApi$CheckAuthenticationPassword' 'TdApi$GetChat' 'TdApi$Chat' 'TdApi$TextEntity' 'TdApi$TextEntityTypeTextUrl' 'TdApi$UpdateAuthorizationState' 'TdApi$GetMessageLink' 'TdApi$MessageLink' 'TdApi$MessagePhoto' 'TdApi$MessageVideo' 'TdApi$SearchMessagesFilterDocument' 'TdApi$SearchMessagesFilterUrl' 'TdApi$LogOut' 'TdApi$GetChats' 'TdApi$LoadChats' 'TdApi$Chats' 'TdApi$ChatListMain' 'TdApi$Error' 'TdApi$Ok' 'TdApi$AuthorizationStateWaitOtherDeviceConfirmation' 'TdApi$RequestQrCodeAuthentication' 'TdApi$Client$ResultHandler' 'Client$ResultHandler' 'Client$ExceptionHandler' 'TdApi$SetLogVerbosityLevel' 'TdApi$SearchPublicChats' 'TdApi$SearchChatsOnServer' 'TdApi$JoinChat'; do javap -cp . "org.drinkless.tdlib.$c" 2>&1 | grep -v "^Compiled"; done
+          javap -cp . 'org.drinkless.tdlib.TdApi' | grep -i "authorizationstate\|class" | grep -i "AuthorizationState" | head -30
+          ls org/drinkless/tdlib/ | grep -i "AuthorizationState" | head -30
+          ls org/drinkless/tdlib/ | grep -i "SearchMessagesFilter\|ChatType" | head -40
