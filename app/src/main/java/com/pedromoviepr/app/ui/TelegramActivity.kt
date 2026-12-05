@@ -35,6 +35,7 @@ import com.pedromoviepr.app.data.FoundKind
 import com.pedromoviepr.app.data.FoundList
 import com.pedromoviepr.app.data.Store
 import com.pedromoviepr.app.data.TelegramLists
+import com.pedromoviepr.app.data.TgAccount
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -63,6 +64,11 @@ class TelegramActivity : AppCompatActivity() {
     private lateinit var filterInput: EditText
     private lateinit var empty: TextView
     private val adapter = ResultAdapter()
+    private lateinit var accountBtn: TextView
+    private lateinit var mineBtn: TextView
+    private lateinit var discoverBtn: TextView
+    /** El usuario está iniciando sesión: mostrar el siguiente paso solo. */
+    private var loginFlow = false
     private var job: Job? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -72,13 +78,17 @@ class TelegramActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
+        TgAccount.init(this)
         Store.telegramResults.forEach { results[it.key] = it }
         setContentView(buildUi())
         renderChips()
         render()
         if (Store.telegramChannels.isEmpty() && results.isEmpty()) {
-            status.text = "Agrega un canal público de Telegram (por ejemplo @nombredelcanal) y toca «Buscar»."
+            status.text = "Conecta tu Telegram para buscar en tus chats y canales, o agrega un canal público."
         }
+        // Si ya habías iniciado sesión, se conecta sola
+        if (Store.tgApiId != 0 && Store.tgLoggedIn) TgAccount.start()
+        lifecycleScope.launch { TgAccount.state.collect { onAccountState(it) } }
     }
 
     override fun onPause() {
@@ -131,6 +141,20 @@ class TelegramActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(dim)
         })
+
+        // Mi cuenta de Telegram
+        val accRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        accountBtn = button("👤 Conectar mi Telegram", CYAN) { accountClick() }
+        accRow.addView(accountBtn, lp())
+        mineBtn = button("🔍 Buscar en mi Telegram", GREEN) { searchMine() }
+        accRow.addView(mineBtn, lp())
+        discoverBtn = button("🛰 Descubrir canales", YELLOW) { discover() }
+        accRow.addView(discoverBtn, lp())
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(4), 0, dp(4))
+            addView(accRow)
+        }, lp(-1, end = 0, top = 10))
 
         // Agregar canal
         val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -256,6 +280,218 @@ class TelegramActivity : AppCompatActivity() {
             }.show()
     }
 
+    // ---------------- Mi cuenta ----------------
+
+    private fun onAccountState(st: TgAccount.State) {
+        val ready = st is TgAccount.State.Ready
+        accountBtn.text = when (st) {
+            is TgAccount.State.Ready -> "👤 Mi Telegram ✅"
+            is TgAccount.State.Starting -> "👤 Conectando…"
+            is TgAccount.State.WaitPhone, is TgAccount.State.WaitCode, is TgAccount.State.WaitPassword -> "👤 Terminar de entrar"
+            is TgAccount.State.Error -> "👤 Error · reintentar"
+            else -> "👤 Conectar mi Telegram"
+        }
+        mineBtn.alpha = if (ready) 1f else 0.5f
+        discoverBtn.alpha = if (ready) 1f else 0.5f
+        if (ready) {
+            Store.tgLoggedIn = true
+            if (loginFlow) { loginFlow = false; status.text = "✅ Conectado. Toca «Buscar en mi Telegram» o «Descubrir canales»."; searchMine() }
+        }
+        if (st is TgAccount.State.Error) { status.text = "⚠ ${st.message}"; if (loginFlow) { loginFlow = false; explain(st.message) } }
+        if (loginFlow) when (st) {
+            is TgAccount.State.WaitPhone -> askPhone()
+            is TgAccount.State.WaitCode -> askCode(st.where)
+            is TgAccount.State.WaitPassword -> askPassword(st.hint)
+            else -> Unit
+        }
+    }
+
+    private fun accountClick() {
+        when (val st = TgAccount.state.value) {
+            is TgAccount.State.NoKeys -> askKeys()
+            is TgAccount.State.Off, is TgAccount.State.Error -> { loginFlow = true; TgAccount.start() }
+            is TgAccount.State.Starting -> { loginFlow = true; Toast.makeText(this, "Conectando…", Toast.LENGTH_SHORT).show() }
+            is TgAccount.State.WaitPhone -> askPhone()
+            is TgAccount.State.WaitCode -> askCode(st.where)
+            is TgAccount.State.WaitPassword -> askPassword(st.hint)
+            is TgAccount.State.Ready -> MaterialAlertDialogBuilder(this)
+                .setTitle("Mi Telegram")
+                .setItems(arrayOf("🔍 Buscar en mis chats y canales", "🛰 Descubrir canales nuevos", "🔑 Cambiar api_id / api_hash", "🚪 Cerrar sesión")) { _, w ->
+                    when (w) {
+                        0 -> searchMine()
+                        1 -> discover()
+                        2 -> askKeys()
+                        3 -> lifecycleScope.launch { TgAccount.logout(); Store.tgLoggedIn = false; Toast.makeText(this@TelegramActivity, "Sesión cerrada", Toast.LENGTH_SHORT).show() }
+                    }
+                }.show()
+        }
+    }
+
+    private fun field(hint: String, type: Int, value: String = ""): EditText = EditText(this).apply {
+        this.hint = hint
+        inputType = type
+        setText(value)
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.GRAY)
+    }
+
+    private fun box(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(8), dp(22), 0)
+        views.forEach { addView(it, LinearLayout.LayoutParams(-1, -2)) }
+    }
+
+    private fun askKeys() {
+        val info = TextView(this).apply {
+            textSize = 13f
+            setTextColor(dim)
+            text = "Telegram pide unas claves gratis para que una app pueda entrar con tu cuenta (se sacan una sola vez):\n\n" +
+                "1. Abre my.telegram.org en el navegador y entra con tu número (el código te llega a Telegram).\n" +
+                "2. Toca «API development tools».\n" +
+                "3. Llena App title (ej. PedroMoviePR) y Short name (ej. pedromovie), plataforma Android, y toca Create.\n" +
+                "4. Copia «App api_id» y «App api_hash» aquí abajo."
+        }
+        val id = field("api_id (solo números)", InputType.TYPE_CLASS_NUMBER, if (Store.tgApiId != 0) Store.tgApiId.toString() else "")
+        val hash = field("api_hash", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, Store.tgApiHash)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Conectar mi Telegram")
+            .setView(box(info, id, hash))
+            .setPositiveButton("Guardar y entrar") { _, _ ->
+                val i = id.text.toString().trim().toIntOrNull() ?: 0
+                val h = hash.text.toString().trim()
+                if (i == 0 || h.length < 20) { explain("Falta el api_id o el api_hash. Cópialos de my.telegram.org → API development tools."); return@setPositiveButton }
+                val changed = i != Store.tgApiId || h != Store.tgApiHash
+                Store.tgApiId = i; Store.tgApiHash = h
+                if (changed) TgAccount.reset()
+                loginFlow = true
+                TgAccount.start()
+            }
+            .setNeutralButton("Abrir my.telegram.org") { _, _ -> openLink("https://my.telegram.org/apps") }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun askPhone() {
+        val phone = field("+1 787 555 1234", InputType.TYPE_CLASS_PHONE)
+        val info = TextView(this).apply { textSize = 13f; setTextColor(dim); text = "Tu número de Telegram con el código del país (Puerto Rico: +1)." }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Tu número")
+            .setView(box(info, phone))
+            .setCancelable(false)
+            .setPositiveButton("Enviar código") { _, _ ->
+                var p = phone.text.toString().trim()
+                if (p.isEmpty()) return@setPositiveButton
+                if (!p.startsWith("+")) p = if (p.filter { it.isDigit() }.length == 10) "+1$p" else "+$p"
+                authStep { TgAccount.sendPhone(p) }
+            }
+            .setNegativeButton("Cancelar") { _, _ -> loginFlow = false }
+            .show()
+    }
+
+    private fun askCode(where: String) {
+        val code = field("Código", InputType.TYPE_CLASS_NUMBER)
+        val info = TextView(this).apply { textSize = 13f; setTextColor(dim); text = "Te llegó un código $where. Escríbelo aquí." }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Código de Telegram")
+            .setView(box(info, code))
+            .setCancelable(false)
+            .setPositiveButton("Entrar") { _, _ -> authStep { TgAccount.sendCode(code.text.toString()) } }
+            .setNegativeButton("Cancelar") { _, _ -> loginFlow = false }
+            .show()
+    }
+
+    private fun askPassword(hint: String) {
+        val pass = field("Contraseña", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val info = TextView(this).apply {
+            textSize = 13f; setTextColor(dim)
+            text = "Tu cuenta tiene verificación en dos pasos. Escribe tu contraseña de Telegram." + (if (hint.isNotBlank()) "\nPista: $hint" else "")
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Contraseña")
+            .setView(box(info, pass))
+            .setCancelable(false)
+            .setPositiveButton("Entrar") { _, _ -> authStep { TgAccount.sendPassword(pass.text.toString()) } }
+            .setNegativeButton("Cancelar") { _, _ -> loginFlow = false }
+            .show()
+    }
+
+    /** Envía un paso del login; si falla, lo explica y vuelve a pedir lo mismo. */
+    private fun authStep(block: suspend () -> Unit) {
+        loginFlow = true
+        lifecycleScope.launch {
+            busy(true, "Conectando con Telegram…")
+            runCatching { block() }
+                .onSuccess { busy(false) }
+                .onFailure {
+                    busy(false, "⚠ ${it.message}")
+                    Toast.makeText(this@TelegramActivity, it.message, Toast.LENGTH_LONG).show()
+                    onAccountState(TgAccount.state.value)
+                }
+        }
+    }
+
+    private fun needAccount(): Boolean {
+        if (TgAccount.isReady()) return false
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Conecta tu Telegram")
+            .setMessage("Para buscar en tus chats, grupos y canales (también los privados) la app tiene que entrar con tu cuenta de Telegram.")
+            .setPositiveButton("Conectar") { _, _ -> accountClick() }
+            .setNegativeButton("Ahora no", null)
+            .show()
+        return true
+    }
+
+    private fun addResults(found: List<FoundList>): List<FoundList> {
+        val news = found.filter { !results.containsKey(it.key) }
+        news.forEach { results[it.key] = it }
+        render()
+        Store.telegramResults = results.values.toList()
+        return news
+    }
+
+    private fun searchMine() {
+        if (needAccount()) return
+        job?.cancel()
+        job = lifecycleScope.launch {
+            busy(true, "Buscando en tus chats y canales…")
+            runCatching { TgAccount.searchMine(Store.telegramPages * 40) { msg -> runOnUiThread { status.text = msg } } }
+                .onSuccess { found ->
+                    val news = addResults(found)
+                    busy(false, "Listo: ${found.size} listas en tu Telegram (${news.size} nuevas). Probándolas…")
+                    check(news.filter { it.kind != FoundKind.FILE || it.fileId != 0 })
+                }
+                .onFailure { busy(false, "⚠ ${it.message}") }
+        }
+    }
+
+    private fun discover() {
+        if (needAccount()) return
+        val input = field("Palabras", InputType.TYPE_CLASS_TEXT, Store.tgDiscoverWords)
+        val info = TextView(this).apply { textSize = 13f; setTextColor(dim); text = "Busca canales públicos en todo Telegram con estas palabras (separadas por coma) y lee sus listas, sin unirte." }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🛰 Descubrir canales")
+            .setView(box(info, input))
+            .setPositiveButton("Buscar") { _, _ ->
+                Store.tgDiscoverWords = input.text.toString()
+                val words = Store.tgDiscoverWords.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (words.isEmpty()) return@setPositiveButton
+                job?.cancel()
+                job = lifecycleScope.launch {
+                    busy(true, "Buscando canales…")
+                    runCatching { TgAccount.discover(words, 25) { msg -> runOnUiThread { status.text = msg } } }
+                        .onSuccess { (found, names) ->
+                            if (names.isNotEmpty()) { Store.telegramChannels = Store.telegramChannels + names; renderChips() }
+                            val news = addResults(found)
+                            busy(false, "Listo: ${names.size} canales públicos, ${found.size} listas (${news.size} nuevas). Probándolas…")
+                            check(news.filter { it.kind != FoundKind.FILE || it.fileId != 0 })
+                        }
+                        .onFailure { busy(false, "⚠ ${it.message}") }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun explain(msg: String) {
         MaterialAlertDialogBuilder(this).setTitle("No se puede agregar").setMessage(msg).setPositiveButton("Entendido", null).show()
     }
@@ -336,7 +572,7 @@ class TelegramActivity : AppCompatActivity() {
             busy(false, msg.toString())
             Store.telegramResults = results.values.toList()
             // Prueba sola lo nuevo para saber qué funciona
-            check(news.filter { it.kind != FoundKind.FILE })
+            check(news.filter { it.kind != FoundKind.FILE || (it.fileId != 0 && TgAccount.isReady()) })
         }
     }
 
@@ -347,7 +583,7 @@ class TelegramActivity : AppCompatActivity() {
         check(results.values.filter { it.channel == TelegramLists.OPEN && it.ok == null })
     }
 
-    private fun checkAll() = check(results.values.filter { it.kind != FoundKind.FILE && (!Store.telegramOnlyLatino || it.isLatino) })
+    private fun checkAll() = check(results.values.filter { (it.kind != FoundKind.FILE || (it.fileId != 0 && TgAccount.isReady())) && (!Store.telegramOnlyLatino || it.isLatino) })
 
     private fun check(list: List<FoundList>) {
         if (list.isEmpty()) return
@@ -390,6 +626,9 @@ class TelegramActivity : AppCompatActivity() {
     private fun options(f: FoundList) {
         val labels = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
+        if (f.kind == FoundKind.FILE && f.fileId != 0) {
+            labels += "⬇  Bajar, agregar a Mis fuentes y abrir"; acts += { downloadAndOpen(f) }
+        }
         if (f.kind != FoundKind.FILE) {
             labels += "▶  Agregar a Mis fuentes y abrir"; acts += {
                 val s = TelegramLists.toSource(f); BrowseActivity.open(this, s.id)
@@ -403,11 +642,33 @@ class TelegramActivity : AppCompatActivity() {
             }
         }
         f.telegramLink()?.let { link -> labels += "📲  Ver el mensaje en Telegram"; acts += { openLink(link) } }
+        if (f.fromAccount && f.postId != 0L) {
+            labels += "📲  Ver el mensaje en Telegram"; acts += {
+                lifecycleScope.launch {
+                    val link = TgAccount.messageLink(f.chatId, f.postId)
+                    if (link != null) openLink(link) else Toast.makeText(this@TelegramActivity, "Ese chat no tiene enlace (ábrelo en Telegram: ${f.channel})", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         labels += "✕  Quitar de los resultados"; acts += { results.remove(f.key); render() }
         MaterialAlertDialogBuilder(this)
             .setTitle(f.title)
             .setItems(labels.toTypedArray()) { _, w -> acts[w]() }
             .show()
+    }
+
+    private fun downloadAndOpen(f: FoundList) {
+        if (needAccount()) return
+        lifecycleScope.launch {
+            busy(true, "Bajando ${f.url}…")
+            runCatching {
+                if (f.localPath.isEmpty() || !java.io.File(f.localPath).exists()) f.localPath = TgAccount.download(f.fileId)
+            }.onSuccess {
+                busy(false, "Archivo bajado.")
+                val s = TelegramLists.toSource(f)
+                BrowseActivity.open(this@TelegramActivity, s.id)
+            }.onFailure { busy(false, "⚠ No se pudo bajar: ${it.message}") }
+        }
     }
 
     // ---------------- Lista de resultados ----------------
@@ -454,12 +715,13 @@ class TelegramActivity : AppCompatActivity() {
             h.card.background = bg(color)
             h.title.text = (if (f.kind == FoundKind.FILE) "📎 " else if (f.kind == FoundKind.XTREAM) "🔑 " else "📺 ") + f.title
             h.meta.text = if (f.channel == TelegramLists.OPEN) "iptv-org · canales gratuitos" else
-                "@${f.channel}" + (if (f.date.isNotEmpty()) " · ${f.date}" else "") + (if (f.latinoText) " · 🇵🇷 latino" else "")
+                (if (f.fromAccount) "💬 ${f.channel}" else "@${f.channel}") + (if (f.date.isNotEmpty()) " · ${f.date}" else "") + (if (f.latinoText) " · 🇵🇷 latino" else "")
             h.snippet.text = f.snippet
             h.snippet.visibility = if (f.snippet.isBlank() || f.channel == TelegramLists.OPEN) View.GONE else View.VISIBLE
             h.state.text = when {
-                f.kind == FoundKind.FILE -> "📎 Archivo adjunto: ábrelo en Telegram para descargarlo"
                 f.status.isNotEmpty() -> f.status
+                f.kind == FoundKind.FILE && f.fileId != 0 -> "📎 Archivo .m3u · toca para bajarlo y verlo"
+                f.kind == FoundKind.FILE -> "📎 Archivo adjunto: ábrelo en Telegram o conecta tu cuenta"
                 else -> "Sin probar · toca para opciones"
             }
             h.state.setTextColor(color)

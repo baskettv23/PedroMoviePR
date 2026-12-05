@@ -34,7 +34,14 @@ data class FoundList(
     var total: Int = 0,
     var latino: Int = 0,
     var checking: Boolean = false,
+    /** Mensajes leídos con la cuenta de Telegram del usuario */
+    val chatId: Long = 0,
+    val fileId: Int = 0,
+    val fileSize: Long = 0,
+    var localPath: String = "",
 ) {
+    val fromAccount: Boolean get() = chatId != 0L
+
     val title: String
         get() = when (kind) {
             FoundKind.FILE -> url
@@ -46,13 +53,14 @@ data class FoundList(
 
     val isLatino: Boolean get() = latinoText || latino > 0
 
-    fun telegramLink(): String? = if (postId > 0) "https://t.me/$channel/$postId" else null
+    fun telegramLink(): String? = if (postId > 0 && !fromAccount) "https://t.me/$channel/$postId" else null
 
     fun toJson(): JSONObject = JSONObject()
         .put("key", key).put("kind", kind.name).put("url", url).put("user", user).put("pass", pass)
         .put("channel", channel).put("postId", postId).put("date", date).put("snippet", snippet)
         .put("latinoText", latinoText).put("ok", ok ?: JSONObject.NULL).put("status", status)
         .put("total", total).put("latino", latino)
+        .put("chatId", chatId).put("fileId", fileId).put("fileSize", fileSize).put("localPath", localPath)
 
     companion object {
         fun fromJson(o: JSONObject) = FoundList(
@@ -70,6 +78,10 @@ data class FoundList(
             status = o.optString("status"),
             total = o.optInt("total"),
             latino = o.optInt("latino"),
+            chatId = o.optLong("chatId"),
+            fileId = o.optInt("fileId"),
+            fileSize = o.optLong("fileSize"),
+            localPath = o.optString("localPath"),
         )
     }
 }
@@ -224,31 +236,42 @@ object TelegramLists {
                 runCatching { dateFmt.format(Date(java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli())) }.getOrDefault("")
             } ?: ""
             val docs = docRe.findAll(b).map { HtmlCompat.fromHtml(it.groupValues[1], HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() }.toList()
-            val latino = hasLatino(text) || docs.any { hasLatino(it) }
-            val snippet = text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("http") }.joinToString(" · ").take(160)
-
             val urls = LinkedHashSet<String>()
             hrefRe.findAll(rawText).forEach { urls.add(unescape(it.groupValues[1])) }
-            urlRe.findAll(text).forEach { urls.add(it.value) }
-
-            fun add(f: FoundList) { if (out.none { it.key == f.key }) out.add(f) }
-
-            for (raw in urls) {
-                val u = raw.trimEnd('.', ',', ';', ':', ')', '!', '*')
-                classify(u, text)?.let { (kind, user, pass, clean) ->
-                    val key = if (kind == FoundKind.XTREAM) "xt:${Repository.xtreamHost(clean).lowercase()}|$user" else clean
-                    add(FoundList(key, kind, clean, user, pass, channel, id, date, snippet, latino))
-                }
-            }
-            // Cuentas escritas como texto: "Host: http://… Usuario: … Clave: …"
-            textAccount(text)?.let { (host, user, pass) ->
-                add(FoundList("xt:${host.lowercase()}|$user", FoundKind.XTREAM, host, user, pass, channel, id, date, snippet, latino))
-            }
-            // Archivos .m3u adjuntos: solo se pueden abrir desde Telegram
-            docs.filter { it.lowercase().let { n -> n.endsWith(".m3u") || n.endsWith(".m3u8") || n.endsWith(".txt") && n.contains("m3u") } }
-                .forEach { name -> add(FoundList("file:$channel/$id/$name", FoundKind.FILE, name, channel = channel, postId = id, date = date, snippet = snippet, latinoText = latino)) }
+            fromMessage(text, urls, docs.map { Doc(it) }, channel, id, date).forEach { f -> if (out.none { it.key == f.key }) out.add(f) }
         }
         return out to minId
+    }
+
+    /** Archivo adjunto a un mensaje. */
+    class Doc(val name: String, val fileId: Int = 0, val size: Long = 0, val localPath: String = "")
+
+    /** Saca listas, cuentas Xtream y archivos .m3u de un mensaje (web o de la cuenta). */
+    fun fromMessage(text: String, links: Collection<String>, docs: List<Doc>, channel: String, id: Long, date: String, chatId: Long = 0): List<FoundList> {
+        val out = ArrayList<FoundList>()
+        val latino = hasLatino(text) || docs.any { hasLatino(it.name) }
+        val snippet = text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("http") }.joinToString(" · ").take(160)
+        val urls = LinkedHashSet<String>(links)
+        urlRe.findAll(text).forEach { urls.add(it.value) }
+        fun add(f: FoundList) { if (out.none { it.key == f.key }) out.add(f) }
+        for (raw in urls) {
+            val u = raw.trimEnd('.', ',', ';', ':', ')', '!', '*')
+            classify(u, text)?.let { (kind, user, pass, clean) ->
+                val key = if (kind == FoundKind.XTREAM) "xt:${Repository.xtreamHost(clean).lowercase()}|$user" else clean
+                add(FoundList(key, kind, clean, user, pass, channel, id, date, snippet, latino, chatId = chatId))
+            }
+        }
+        // Cuentas escritas como texto: "Host: http://… Usuario: … Clave: …"
+        textAccount(text)?.let { (host, user, pass) ->
+            add(FoundList("xt:${host.lowercase()}|$user", FoundKind.XTREAM, host, user, pass, channel, id, date, snippet, latino, chatId = chatId))
+        }
+        // Archivos .m3u adjuntos
+        docs.filter { it.name.lowercase().let { n -> n.endsWith(".m3u") || n.endsWith(".m3u8") || n.endsWith(".txt") && n.contains("m3u") } }
+            .forEach { d ->
+                add(FoundList("file:${if (chatId != 0L) chatId else channel}/$id/${d.name}", FoundKind.FILE, d.name, channel = channel, postId = id, date = date,
+                    snippet = snippet, latinoText = latino, chatId = chatId, fileId = d.fileId, fileSize = d.size, localPath = d.localPath))
+            }
+        return out
     }
 
     private data class Cls(val kind: FoundKind, val user: String, val pass: String, val url: String)
@@ -296,7 +319,13 @@ object TelegramLists {
             when (f.kind) {
                 FoundKind.M3U -> checkM3u(f)
                 FoundKind.XTREAM -> checkXtream(f)
-                FoundKind.FILE -> { f.ok = null; f.status = "Archivo: ábrelo en Telegram"; Unit }
+                FoundKind.FILE -> {
+                    if (f.fileId != 0 && TgAccount.isReady()) {
+                        if (f.localPath.isEmpty() || !java.io.File(f.localPath).exists()) f.localPath = TgAccount.download(f.fileId)
+                        checkM3u(f)
+                    } else { f.ok = null; f.status = "📎 Archivo: ábrelo en Telegram (o conecta tu cuenta)" }
+                    Unit
+                }
             }
         }.onFailure {
             f.ok = false
@@ -305,13 +334,14 @@ object TelegramLists {
     }
 
     private fun checkM3u(f: FoundList) {
-        val c = Net.open(f.url, timeoutMs = 20000)
+        val local = f.localPath.isNotEmpty()
+        val c = if (local) null else Net.open(f.url, timeoutMs = 20000)
         var total = 0
         var latino = 0
         var first: String? = null
         var hls = false
         try {
-            BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
+            BufferedReader(InputStreamReader(c?.inputStream ?: java.io.File(f.localPath).inputStream(), Charsets.UTF_8)).use { r ->
                 var n = 0
                 while (n < 60000) {
                     val line = r.readLine() ?: break
@@ -327,7 +357,7 @@ object TelegramLists {
                 }
             }
         } finally {
-            c.disconnect()
+            c?.disconnect()
         }
         if (hls) {
             f.ok = true; f.total = 1; f.status = "✅ Es un solo canal/stream (se puede agregar y ver)"; return
@@ -365,18 +395,20 @@ object TelegramLists {
     fun toSource(f: FoundList): Source {
         val existing = Store.sources().firstOrNull {
             if (f.kind == FoundKind.XTREAM) it.type == SourceType.XTREAM && Repository.xtreamHost(it.url).equals(Repository.xtreamHost(f.url), true) && it.user == f.user
-            else it.type == SourceType.M3U && it.url == f.url
+            else it.type == SourceType.M3U && (it.url == f.url || (f.localPath.isNotEmpty() && it.url == f.localPath))
         }
         if (existing != null) return existing
         val name = when {
             f.channel == OPEN -> f.snippet.removePrefix("🌎 ")
+            f.kind == FoundKind.FILE -> "TG ${f.channel} · ${f.url}"
+            f.fromAccount -> "TG ${f.channel} · ${f.host()}"
             else -> "TG @${f.channel} · ${f.host()}"
         }
         val s = Source(
             id = java.util.UUID.randomUUID().toString(),
             name = name,
             type = if (f.kind == FoundKind.XTREAM) SourceType.XTREAM else SourceType.M3U,
-            url = f.url, user = f.user, pass = f.pass,
+            url = if (f.kind == FoundKind.FILE) f.localPath else f.url, user = f.user, pass = f.pass,
         )
         Store.upsertSource(s)
         return s

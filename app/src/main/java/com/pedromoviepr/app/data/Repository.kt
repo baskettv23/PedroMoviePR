@@ -71,10 +71,13 @@ object Repository {
     private val attrRegex = Regex("""([\w-]+)="([^"]*)"""")
 
     private fun loadM3u(source: Source): Catalog {
-        val conn = Net.open(source.url)
+        // Listas bajadas de Telegram quedan guardadas como archivo dentro de la app
+        val local = source.url.startsWith("/") || source.url.startsWith("file:")
+        val conn = if (local) null else Net.open(source.url)
         val items = ArrayList<MediaEntry>()
         try {
-            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
+            val input = conn?.inputStream ?: java.io.File(source.url.removePrefix("file://")).inputStream()
+            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
                 var title: String? = null
                 var logo: String? = null
                 var group = ""
@@ -130,7 +133,7 @@ object Repository {
                 }
             }
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
         if (items.isEmpty()) throw Exception("La lista está vacía o no es M3U")
 

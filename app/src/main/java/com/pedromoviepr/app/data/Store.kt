@@ -177,6 +177,22 @@ object Store {
         get() = prefs.getBoolean("tg_only_latino2", false)
         set(v) = prefs.edit().putBoolean("tg_only_latino2", v).apply()
 
+    var tgApiId: Int
+        get() = prefs.getInt("tg_api_id", 0)
+        set(v) = prefs.edit().putInt("tg_api_id", v).apply()
+
+    var tgApiHash: String
+        get() = prefs.getString("tg_api_hash", "") ?: ""
+        set(v) = prefs.edit().putString("tg_api_hash", v.trim()).apply()
+
+    var tgLoggedIn: Boolean
+        get() = prefs.getBoolean("tg_logged", false)
+        set(v) = prefs.edit().putBoolean("tg_logged", v).apply()
+
+    var tgDiscoverWords: String
+        get() = prefs.getString("tg_discover", "iptv latino, m3u latino, listas iptv, iptv gratis, xtream codes, iptv puerto rico, iptv mexico") ?: ""
+        set(v) = prefs.edit().putString("tg_discover", v).apply()
+
     var telegramResults: List<FoundList>
         get() {
             val arr = runCatching { JSONArray(prefs.getString("tg_results", "[]")) }.getOrDefault(JSONArray())

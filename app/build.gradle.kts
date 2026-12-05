@@ -42,7 +42,10 @@ android {
         jvmTarget = "17"
     }
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += "lib/x86/**"
+        }
     }
     lint {
         abortOnError = false
@@ -65,6 +68,11 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("io.coil-kt:coil:2.7.0")
+
+    // TDLib: entrar con la cuenta de Telegram del usuario para buscar listas
+    implementation("io.github.tdlib-android:core:0.1.4") {
+        exclude(group = "org.jetbrains.kotlin")
+    }
 
     // Motor de torrents (libtorrent) para reproducir mientras se descarga
     val lt4j = "2.1.0-38"

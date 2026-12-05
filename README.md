@@ -20,6 +20,9 @@ Reproductor IPTV para Android y Android TV con listas M3U y cuentas Xtream Codes
 - Prueba cada lista sola: si funciona, cuántos canales tiene y cuántos son latinos; en Xtream muestra si está activa y cuándo vence
 - Filtro «Solo latinas», búsqueda dentro de los resultados y cantidad de mensajes a leer (≈40 a ≈600 por canal)
 - Un toque la agrega a Mis fuentes y la abre; los archivos .m3u adjuntos se abren en Telegram
+- **Conectar mi Telegram**: entras con tu cuenta (número + código) y busca en TODOS tus chats, grupos y canales, también los privados; baja los archivos .m3u adjuntos y los agrega a Mis fuentes
+- **Descubrir canales**: busca canales públicos nuevos en todo Telegram (iptv latino, m3u latino…) y lee sus listas sin unirte
+- Necesita tu api_id y api_hash gratis de my.telegram.org (API development tools), se piden una sola vez
 - «Listas abiertas»: listas gratuitas de iptv-org en español y por país (Puerto Rico, México, RD, Colombia…)
 
 ## Torrents en el player
