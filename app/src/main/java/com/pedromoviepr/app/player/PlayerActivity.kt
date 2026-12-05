@@ -20,6 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import coil.load
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -107,6 +108,14 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var touchLayer: View
     private lateinit var bufferingBox: View
     private lateinit var speedText: TextView
+    private lateinit var torrentBox: View
+    private lateinit var torrentProgress: android.widget.ProgressBar
+    private lateinit var torrentPercent: TextView
+    private lateinit var torrentStats: TextView
+    private lateinit var torrentHint: TextView
+    private lateinit var btnTorrentNext: View
+    private val steps = arrayOfNulls<TextView>(3)
+    private var prepStarted = 0L
     private lateinit var titleText: TextView
     private lateinit var subtitleText: TextView
     private lateinit var liveBadge: TextView
@@ -252,6 +261,17 @@ class PlayerActivity : AppCompatActivity() {
         touchLayer = findViewById(R.id.touchLayer)
         bufferingBox = findViewById(R.id.bufferingBox)
         speedText = findViewById(R.id.speedText)
+        torrentBox = findViewById(R.id.torrentBox)
+        torrentProgress = findViewById(R.id.torrentProgress)
+        torrentPercent = findViewById(R.id.torrentPercent)
+        torrentStats = findViewById(R.id.torrentStats)
+        torrentHint = findViewById(R.id.torrentHint)
+        btnTorrentNext = findViewById(R.id.btnTorrentNext)
+        steps[0] = findViewById(R.id.step1)
+        steps[1] = findViewById(R.id.step2)
+        steps[2] = findViewById(R.id.step3)
+        btnTorrentNext.setOnClickListener { if (!tryNextAlternate(-1L, "Cambiando de torrent…")) showOsd("No hay más torrents para probar") }
+        findViewById<View>(R.id.btnTorrentCancel).setOnClickListener { finish() }
         titleText = findViewById(R.id.title)
         subtitleText = findViewById(R.id.subtitle)
         liveBadge = findViewById(R.id.liveBadge)
@@ -390,8 +410,7 @@ class PlayerActivity : AppCompatActivity() {
         if (magnet != null) {
             // Torrent: se descarga mientras se ve y se entrega al player desde el propio teléfono / TV.
             player.stop()
-            bufferingBox.visibility = View.VISIBLE
-            speedText.text = "Conectando…"
+            showTorrentPrep(item)
             torrentJob = lifecycleScope.launch {
                 runCatching {
                     val more = alternates.isNotEmpty()
@@ -399,19 +418,17 @@ class PlayerActivity : AppCompatActivity() {
                         this@PlayerActivity, magnet, item.fileIdx,
                         metaTimeoutMs = if (more) 20_000 else 90_000,
                         stallMs = if (more) 25_000L else 0L,
-                    ) { msg -> runOnUiThread { speedText.text = msg } }
+                    ) { p -> runOnUiThread { updateTorrentPrep(p) } }
                 }.onSuccess { local ->
+                    torrentBox.visibility = View.GONE
+                    bufferingBox.visibility = View.VISIBLE
+                    speedText.text = "Abriendo video…"
                     startMedia(item, local, pos, true)
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) return@onFailure
-                    if (alternates.isNotEmpty() && !isFinishing) {
-                        // Ese torrent no arranca: se prueba el siguiente mejor sin preguntar
-                        val next = alternates.removeAt(0)
-                        items[index] = next.copy(title = item.title, kind = item.kind)
-                        showOsd("Probando otro torrent (${next.group})…")
-                        play(index, pos)
-                        return@onFailure
-                    }
+                    // Ese torrent no arranca: se prueba el siguiente mejor sin preguntar
+                    if (tryNextAlternate(pos, "${e.message} Probando otro…")) return@onFailure
+                    torrentBox.visibility = View.GONE
                     bufferingBox.visibility = View.GONE
                     if (isFinishing) return@onFailure
                     MaterialAlertDialogBuilder(this@PlayerActivity)
@@ -423,6 +440,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         } else {
+            torrentBox.visibility = View.GONE
             if (items.any { it.torrent != null }) TorrentEngine.stop()
             startMedia(item, item.url, pos, false)
         }
@@ -433,6 +451,101 @@ class PlayerActivity : AppCompatActivity() {
         btnList.visibility = if (items.size > 1) View.VISIBLE else View.GONE
         lastSeekMax = -1
         showControls(btnPlay)
+    }
+
+    /** Pasa al siguiente torrent de la lista (pos = -1: desde donde estaba). */
+    private fun tryNextAlternate(pos: Long, msg: String): Boolean {
+        if (alternates.isEmpty() || isFinishing) return false
+        val item = current
+        val next = alternates.removeAt(0)
+        items[index] = next.copy(title = item.title, kind = item.kind, logo = item.logo ?: next.logo,
+            imdb = item.imdb ?: next.imdb, season = item.season, episode = item.episode)
+        showOsd(msg.trim())
+        play(index, if (pos < 0) maxOf(0L, player.currentPosition) else pos)
+        return true
+    }
+
+    private fun showTorrentPrep(item: MediaEntry) {
+        hideControls()
+        bufferingBox.visibility = View.GONE
+        torrentBox.visibility = View.VISIBLE
+        prepStarted = System.currentTimeMillis()
+        findViewById<TextView>(R.id.torrentTitle).text = item.title
+        findViewById<TextView>(R.id.torrentSub).text = listOfNotNull("🧲 Torrent", item.group.ifEmpty { null }).joinToString("  ·  ")
+        val poster = findViewById<android.widget.ImageView>(R.id.torrentPoster)
+        val backdrop = findViewById<android.widget.ImageView>(R.id.torrentBackdrop)
+        if (item.logo != null) {
+            poster.visibility = View.VISIBLE
+            poster.load(item.logo) { crossfade(true) }
+            backdrop.load(item.logo)
+        } else {
+            poster.visibility = View.GONE
+            backdrop.setImageDrawable(null)
+        }
+        torrentProgress.isIndeterminate = true
+        torrentPercent.text = "Conectando…"
+        torrentStats.text = if (alternates.isNotEmpty()) "${alternates.size + 1} torrents disponibles" else ""
+        torrentHint.visibility = View.GONE
+        btnTorrentNext.visibility = if (alternates.isNotEmpty()) View.VISIBLE else View.GONE
+        setStep(0)
+        (if (alternates.isNotEmpty()) btnTorrentNext else findViewById(R.id.btnTorrentCancel)).requestFocus()
+    }
+
+    private fun setStep(stage: Int) {
+        steps.forEachIndexed { i, v ->
+            v ?: return@forEachIndexed
+            v.text = (if (i < stage) "✓  " else "${i + 1}  ") + v.text.toString().substringAfter("  ")
+            v.setTextColor(when {
+                i < stage -> 0xFF4ADE80.toInt()
+                i == stage -> Color.WHITE
+                else -> 0x66FFFFFF
+            })
+        }
+    }
+
+    private fun updateTorrentPrep(p: TorrentEngine.Prep) {
+        if (torrentBox.visibility != View.VISIBLE) return
+        setStep(p.stage)
+        val secs = (System.currentTimeMillis() - prepStarted) / 1000
+        when (p.stage) {
+            0 -> {
+                torrentProgress.isIndeterminate = true
+                torrentPercent.text = "Conectando con la red…"
+                torrentStats.text = "Buscando fuentes · ${secs}s"
+            }
+            1 -> {
+                torrentProgress.isIndeterminate = true
+                torrentPercent.text = "Leyendo el torrent…"
+                torrentStats.text = "${p.peers} peers · ${p.seeds} seeds · ${secs}s"
+            }
+            else -> {
+                if (torrentProgress.isIndeterminate) torrentProgress.isIndeterminate = false
+                torrentProgress.setProgress(p.percent, true)
+                torrentPercent.text = "${p.percent}%"
+                val eta = p.etaSec
+                torrentStats.text = listOfNotNull(
+                    TorrentEngine.speed(p.speed),
+                    "${p.peers} peers",
+                    "${mb(p.doneBytes)} / ${mb(p.needBytes)}",
+                    if (eta in 0..3600) "≈ ${if (eta < 60) "${eta}s" else "${eta / 60} min"}" else null,
+                ).joinToString("  ·  ")
+                if (p.fileName.isNotEmpty()) findViewById<TextView>(R.id.torrentSub).text =
+                    listOfNotNull(current.group.ifEmpty { null }, mb(p.fileSize), p.fileName).joinToString("  ·  ")
+            }
+        }
+        // Avisos útiles
+        val hint = when {
+            p.stage < 2 && secs >= 10 && p.peers == 0 -> "Este torrent casi no tiene fuentes." + if (alternates.isNotEmpty()) " Prueba otro." else ""
+            p.stage == 2 && p.speed in 1 until 300_000 && secs >= 15 -> "Va lento (pocas fuentes o internet lento)." + if (alternates.isNotEmpty()) " Puedes probar otro torrent." else ""
+            else -> null
+        }
+        torrentHint.text = hint ?: ""
+        torrentHint.visibility = if (hint != null) View.VISIBLE else View.GONE
+    }
+
+    private fun mb(b: Long): String = when {
+        b >= 1L shl 30 -> String.format(Locale.US, "%.1f GB", b / (1L shl 30).toDouble())
+        else -> String.format(Locale.US, "%.1f MB", b / (1L shl 20).toDouble())
     }
 
     private fun startMedia(item: MediaEntry, url: String, pos: Long, torrent: Boolean) {
@@ -640,6 +753,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showControls(focus: View? = null, keepFocus: Boolean = false) {
+        // Mientras se prepara un torrent manda su propia pantalla
+        if (::torrentBox.isInitialized && torrentBox.visibility == View.VISIBLE) return
         val wasHidden = controls.visibility != View.VISIBLE
         controls.visibility = View.VISIBLE
         updateProgress()
@@ -656,6 +771,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::player.isInitialized) return super.dispatchKeyEvent(event)
+        if (::torrentBox.isInitialized && torrentBox.visibility == View.VISIBLE) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (code) {

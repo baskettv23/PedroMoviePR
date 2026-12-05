@@ -267,6 +267,146 @@
         </LinearLayout>
     </FrameLayout>
 
+    <!-- Pantalla mientras se prepara un torrent -->
+    <FrameLayout
+        android:id="@+id/torrentBox"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg"
+        android:clickable="true"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/torrentBackdrop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.28"
+            android:scaleType="centerCrop" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/torrent_scrim" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="32dp">
+
+            <ImageView
+                android:id="@+id/torrentPoster"
+                android:layout_width="150dp"
+                android:layout_height="225dp"
+                android:layout_marginEnd="32dp"
+                android:background="@drawable/card_bg"
+                android:scaleType="centerCrop" />
+
+            <LinearLayout
+                android:layout_width="440dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/torrentTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/white"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/torrentSub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="middle"
+                    android:singleLine="true"
+                    android:textColor="@color/text_dim"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/step1"
+                        style="@style/TorrentStep"
+                        android:text="1  Conectando" />
+
+                    <TextView
+                        android:id="@+id/step2"
+                        style="@style/TorrentStep"
+                        android:text="2  Leyendo torrent" />
+
+                    <TextView
+                        android:id="@+id/step3"
+                        style="@style/TorrentStep"
+                        android:text="3  Cargando video" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/torrentProgress"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp"
+                    android:layout_marginTop="12dp"
+                    android:indeterminateTint="@color/red"
+                    android:max="100"
+                    android:progressDrawable="@drawable/progress_bg" />
+
+                <TextView
+                    android:id="@+id/torrentPercent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:textColor="@color/white"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/torrentStats"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_dim"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/torrentHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="#FFC857"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnTorrentNext"
+                        style="@style/PlayerButton"
+                        android:text="Probar otro torrent" />
+
+                    <TextView
+                        android:id="@+id/btnTorrentCancel"
+                        style="@style/PlayerButton"
+                        android:text="Cancelar" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
     <TextView
         android:id="@+id/osd"
         android:layout_width="wrap_content"

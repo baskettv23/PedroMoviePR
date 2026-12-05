@@ -34,7 +34,7 @@ object TorrentEngine {
     /** Bytes que se piden por delante de lo que está leyendo el player. */
     private const val READ_AHEAD = 24L shl 20
     /** Lo que tiene que estar descargado antes de empezar a reproducir. */
-    private const val PREBUFFER = 6L shl 20
+    private const val PREBUFFER = 3L shl 20
 
     private var session: SessionManager? = null
     private var server: StreamServer? = null
@@ -107,6 +107,23 @@ object TorrentEngine {
         Thread { runCatching { ensureSession(app) } }.start()
     }
 
+    /** Estado mientras se prepara el torrent, para mostrarlo en pantalla. */
+    data class Prep(
+        /** 0 = conectando, 1 = leyendo el torrent, 2 = descargando el inicio */
+        val stage: Int,
+        /** 0–100, o -1 si todavía no se sabe */
+        val percent: Int,
+        val speed: Long,
+        val peers: Int,
+        val seeds: Int,
+        val doneBytes: Long = 0,
+        val needBytes: Long = 0,
+        val fileName: String = "",
+        val fileSize: Long = 0,
+    ) {
+        val etaSec: Int get() = if (speed > 0 && needBytes > doneBytes) ((needBytes - doneBytes) / speed).toInt() else -1
+    }
+
     /**
      * [metaTimeoutMs]: cuánto esperar la lista de archivos. [stallMs]: si en ese tiempo no baja nada al preparar,
      * se rinde (para pasar a otro torrent). 0 = sin límite.
@@ -114,7 +131,7 @@ object TorrentEngine {
     suspend fun open(
         ctx: Context, magnet: String, wantedFile: Int,
         metaTimeoutMs: Int = 90_000, stallMs: Long = 0,
-        status: (String) -> Unit,
+        status: (Prep) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val hash = hashOf(magnet)
         val current = handle
@@ -122,8 +139,8 @@ object TorrentEngine {
             return@withContext url()
         }
         stop()
+        status(Prep(0, -1, 0, 0, 0))
         val s = ensureSession(ctx)
-        status("Conectando con la red de torrents…")
         val folder = File(dir, hash).apply { mkdirs() }
         saveDir = folder
         currentHash = hash
@@ -137,11 +154,12 @@ object TorrentEngine {
             th = s.find(sha)
             if (th != null && th.isValid) handle = th
             if (th != null && th.isValid && th.status().hasMetadata()) break
-            val peers = th?.takeIf { it.isValid }?.status()?.numPeers() ?: 0
-            status("Buscando el torrent… $peers peers")
-            delay(300)
-            waited += 300
-            if (waited > metaTimeoutMs) throw NoPeersException("No se encontraron peers para este torrent. Prueba otro.")
+            val st = th?.takeIf { it.isValid }?.status()
+            val peers = st?.numPeers() ?: 0
+            status(Prep(if (peers > 0) 1 else 0, -1, st?.downloadRate()?.toLong() ?: 0, peers, st?.numSeeds() ?: 0))
+            delay(250)
+            waited += 250
+            if (waited > metaTimeoutMs) throw NoPeersException("No se encontraron peers para este torrent.")
         }
         th ?: throw Exception("No se pudo abrir el torrent")
         val ti = th.torrentFile() ?: throw Exception("El torrent no trae la lista de archivos")
@@ -162,24 +180,31 @@ object TorrentEngine {
         filePath = File(fs.filePath(idx, folder.absolutePath))
         fileIndex = idx
 
-        // 3) Inicio y final del video (ahí están el índice del MKV / MP4) antes de arrancar
+        // 3) Solo hace falta el inicio para arrancar. El final (índice del MKV / MP4) se pide justo
+        //    detrás con prioridad, y si el player lo necesita antes, lo espera ahí mismo.
+        val pieceLen = ti.pieceLength().toLong()
         val first = pieceAt(0)
         val needStart = (first..pieceAt(minOf(PREBUFFER, fileSize - 1))).toList()
-        val needEnd = (pieceAt(maxOf(0, fileSize - (2L shl 20)))..pieceAt(fileSize - 1)).toList()
-        val need = (needStart + needEnd).distinct()
-        need.forEachIndexed { i, p -> th.setPieceDeadline(p, i * 100) }
+        val needEnd = (pieceAt(maxOf(0, fileSize - (1L shl 20)))..pieceAt(fileSize - 1)).toList()
+        needStart.forEachIndexed { i, p -> th.setPieceDeadline(p, i * 50) }
+        needEnd.forEachIndexed { i, p -> if (p !in needStart) th.setPieceDeadline(p, 400 + i * 50) }
+        // Bytes del video que hay que tener (la primera pieza puede empezar antes del archivo)
+        val needBytes = minOf(fileSize, (needStart.last() + 1L) * pieceLen - fileOffset)
+        val name = filePath?.name ?: ""
+
         var lastBytes = -1L
         var lastChange = System.currentTimeMillis()
         while (coroutineContext.isActive) {
-            val done = need.count { th.havePiece(it) }
-            if (done == need.size) break
+            if (needStart.all { th.havePiece(it) }) break
             val st = th.status()
-            val bytes = st.totalWantedDone()
-            if (bytes != lastBytes) { lastBytes = bytes; lastChange = System.currentTimeMillis() }
+            val got = runCatching { th.fileProgress()[idx] }.getOrDefault(st.totalWantedDone())
+            if (got != lastBytes) { lastBytes = got; lastChange = System.currentTimeMillis() }
             if (stallMs > 0 && System.currentTimeMillis() - lastChange > stallMs)
                 throw NoPeersException("Este torrent no está bajando.")
-            status("Preparando ${done * 100 / need.size}% · ${speed(st.downloadPayloadRate().toLong())} · ${st.numPeers()} peers")
-            delay(250)
+            val done = minOf(got, needBytes)
+            val pct = if (needBytes > 0) (done * 100 / needBytes).toInt().coerceIn(0, 99) else 0
+            status(Prep(2, pct, st.downloadPayloadRate().toLong(), st.numPeers(), st.numSeeds(), done, needBytes, name, fileSize))
+            delay(200)
         }
         url()
     }
@@ -246,7 +271,7 @@ object TorrentEngine {
         }.getOrDefault("")
     }
 
-    private fun speed(b: Long): String = when {
+    fun speed(b: Long): String = when {
         b >= 1_000_000 -> String.format(Locale.US, "%.1f MB/s", b / 1_000_000.0)
         else -> "${b / 1000} KB/s"
     }
