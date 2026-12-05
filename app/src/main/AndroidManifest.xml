@@ -43,6 +43,11 @@
             android:windowSoftInputMode="adjustPan" />
 
         <activity
+            android:name=".ui.TelegramActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustPan" />
+
+        <activity
             android:name=".ui.CatalogActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustPan" />

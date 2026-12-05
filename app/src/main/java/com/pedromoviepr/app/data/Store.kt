@@ -157,4 +157,34 @@ object Store {
     var subtitleLanguage: String
         get() = prefs.getString("sub_lang", "es") ?: "es"
         set(v) = prefs.edit().putString("sub_lang", v).apply()
+
+    // ---------- Buscador de listas en Telegram ----------
+
+    /** Canales públicos de Telegram donde buscar listas (sin @). */
+    var telegramChannels: List<String>
+        get() {
+            val arr = JSONArray(prefs.getString("tg_channels", "[]"))
+            return (0 until arr.length()).map { arr.getString(it) }
+        }
+        set(v) = prefs.edit().putString("tg_channels", JSONArray(v.distinctBy { it.lowercase() }).toString()).apply()
+
+    /** Páginas a leer por canal (≈20 mensajes cada una). */
+    var telegramPages: Int
+        get() = prefs.getInt("tg_pages", 5)
+        set(v) = prefs.edit().putInt("tg_pages", v).apply()
+
+    var telegramOnlyLatino: Boolean
+        get() = prefs.getBoolean("tg_only_latino", true)
+        set(v) = prefs.edit().putBoolean("tg_only_latino", v).apply()
+
+    var telegramResults: List<FoundList>
+        get() {
+            val arr = runCatching { JSONArray(prefs.getString("tg_results", "[]")) }.getOrDefault(JSONArray())
+            return (0 until arr.length()).mapNotNull { runCatching { FoundList.fromJson(arr.getJSONObject(it)) }.getOrNull() }
+        }
+        set(v) {
+            val arr = JSONArray()
+            v.take(400).forEach { arr.put(it.toJson()) }
+            prefs.edit().putString("tg_results", arr.toString()).apply()
+        }
 }

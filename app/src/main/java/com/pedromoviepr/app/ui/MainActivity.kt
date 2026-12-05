@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
         }
         val first = tile("🎬", "Películas y series", "Catálogo y torrents", 0xFFFF4D6D.toInt()) { CatalogActivity.open(this) }
         tile("🔎", "Buscar", "En todas las páginas", 0xFF4FD1FF.toInt()) { CatalogActivity.open(this, focusSearch = true) }
+        tile("📡", "Telegram", "Buscar listas latinas", 0xFF2AABEE.toInt()) { TelegramActivity.open(this) }
         tile("🔗", "Enlace o magnet", "Reproducir directo", 0xFF4ADE80.toInt()) { openUrl() }
         tile("➕", "Agregar fuente", "Lista M3U o Xtream", 0xFFFFC857.toInt()) { editSource(null) }
         updateTile = tile("⬆️", "Actualizar", "Buscar versión nueva", 0xFFB794FF.toInt()) { checkUpdate(manual = true) }
