@@ -180,8 +180,12 @@ object TelegramLists {
     /**
      * Lee hasta [pages] páginas (≈20 mensajes cada una) del canal, de lo más nuevo a lo más viejo.
      */
-    suspend fun scan(channel: String, pages: Int, onProgress: (Int) -> Unit = {}): List<FoundList> = withContext(Dispatchers.IO) {
+    class ScanResult(val lists: List<FoundList>, val messages: Int, val links: Int)
+
+    suspend fun scan(channel: String, pages: Int, onProgress: (Int) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, FoundList>()
+        var messages = 0
+        var links = 0
         var before: Long? = null
         for (p in 0 until pages) {
             val url = "https://t.me/s/$channel" + (before?.let { "?before=$it" } ?: "")
@@ -194,12 +198,14 @@ object TelegramLists {
                 })
             }
             val (found, minId) = parse(html, channel)
+            messages += html.split("class=\"tgme_widget_message_wrap").size - 1
+            links += Regex("""<a href="https?://(?!t\.me/)""").findAll(html).count()
             found.forEach { out.putIfAbsent(it.key, it) }
             onProgress(p + 1)
             if (minId == null || minId <= 1 || minId == before) break
             before = minId
         }
-        out.values.toList()
+        ScanResult(out.values.toList(), messages, links)
     }
 
     private val dateFmt = SimpleDateFormat("dd/MM/yyyy", Locale.US)
@@ -264,7 +270,14 @@ object TelegramLists {
         val isList = path.endsWith(".m3u") || l.contains("type=m3u") || l.contains("m3u_plus") ||
             path.endsWith("/playlist.m3u8") || path.endsWith("/lista.m3u8") ||
             ((l.contains("pastebin.com/raw") || l.contains("/raw/") || l.contains("raw.githubusercontent")) && normalize(text).contains("m3u"))
-        return if (isList) Cls(FoundKind.M3U, "", "", u) else null
+        if (isList || path.endsWith(".m3u8")) return Cls(FoundKind.M3U, "", "", u)
+        // Cualquier enlace de un mensaje que hable de listas / IPTV: se prueba después
+        val nt = normalize(text)
+        val talksLists = listOf("m3u", "lista", "iptv", "xtream", "playlist", "canales", "url").any { nt.contains(it) }
+        val skip = listOf("youtube.", "youtu.be", "instagram.", "facebook.", "fb.me", "twitter.", "x.com/", "wa.me", "whatsapp.",
+            "play.google", "apps.apple", "tiktok.", "paypal.", "cash.app", "discord.", ".apk", ".jpg", ".png", ".mp4", "mediafire.", "mega.nz")
+        if (talksLists && skip.none { l.contains(it) }) return Cls(FoundKind.M3U, "", "", u)
+        return null
     }
 
     private fun textAccount(text: String): Triple<String, String, String>? {
@@ -296,6 +309,7 @@ object TelegramLists {
         var total = 0
         var latino = 0
         var first: String? = null
+        var hls = false
         try {
             BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
                 var n = 0
@@ -305,6 +319,7 @@ object TelegramLists {
                     val t = line.trim()
                     if (t.isEmpty()) continue
                     if (first == null) first = t
+                    if (t.startsWith("#EXT-X-")) { hls = true; break }
                     if (t.startsWith("#EXTINF", true)) {
                         total++
                         if (hasLatino(t)) latino++
@@ -313,6 +328,9 @@ object TelegramLists {
             }
         } finally {
             c.disconnect()
+        }
+        if (hls) {
+            f.ok = true; f.total = 1; f.status = "✅ Es un solo canal/stream (se puede agregar y ver)"; return
         }
         if (first?.startsWith("#EXTM3U", true) != true && total == 0) {
             f.ok = false; f.status = "❌ No es una lista M3U"; return

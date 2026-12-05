@@ -174,8 +174,8 @@ object Store {
         set(v) = prefs.edit().putInt("tg_pages", v).apply()
 
     var telegramOnlyLatino: Boolean
-        get() = prefs.getBoolean("tg_only_latino", true)
-        set(v) = prefs.edit().putBoolean("tg_only_latino", v).apply()
+        get() = prefs.getBoolean("tg_only_latino2", false)
+        set(v) = prefs.edit().putBoolean("tg_only_latino2", v).apply()
 
     var telegramResults: List<FoundList>
         get() {

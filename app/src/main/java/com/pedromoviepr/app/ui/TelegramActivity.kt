@@ -310,14 +310,16 @@ class TelegramActivity : AppCompatActivity() {
             busy(true, "Buscando en ${channels.size} canal(es)…")
             val sem = Semaphore(3)
             val errors = ArrayList<String>()
+            val report = ArrayList<String>()
             var done = 0
             val news = ArrayList<FoundList>()
             channels.map { ch ->
                 async {
                     sem.withPermit {
                         runCatching { TelegramLists.scan(ch, pages) }
-                            .onSuccess { found ->
-                                found.forEach { f -> if (!results.containsKey(f.key)) { results[f.key] = f; news.add(f) } }
+                            .onSuccess { r ->
+                                r.lists.forEach { f -> if (!results.containsKey(f.key)) { results[f.key] = f; news.add(f) } }
+                                report.add("@$ch: leí ${r.messages} mensajes, ${r.links} enlaces, ${r.lists.size} listas")
                             }
                             .onFailure { errors.add("@$ch: ${it.message}") }
                         done++
@@ -327,7 +329,10 @@ class TelegramActivity : AppCompatActivity() {
                 }
             }.awaitAll()
             val msg = StringBuilder("Listo: ${news.size} listas nuevas (${results.size} en total).")
+            report.forEach { msg.append("\n• ").append(it) }
             if (errors.isNotEmpty()) msg.append("\n⚠ ").append(errors.joinToString("\n⚠ "))
+            val hidden = results.size - visible().size
+            if (hidden > 0) msg.append("\n($hidden ocultas por el filtro; toca «🌐 Todas» o borra el texto del filtro)")
             busy(false, msg.toString())
             Store.telegramResults = results.values.toList()
             // Prueba sola lo nuevo para saber qué funciona
