@@ -47,7 +47,8 @@ import java.util.Locale
 class CatalogActivity : AppCompatActivity() {
 
     companion object {
-        fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CatalogActivity::class.java))
+        fun open(ctx: Context, focusSearch: Boolean = false) =
+            ctx.startActivity(Intent(ctx, CatalogActivity::class.java).putExtra("focus_search", focusSearch))
     }
 
     private lateinit var grid: RecyclerView
@@ -124,6 +125,11 @@ class CatalogActivity : AppCompatActivity() {
         updateTabs()
         if (Tmdb.hasKey()) loadPage(1) else askKey()
         TorrentEngine.warmUp(this)
+        if (intent.getBooleanExtra("focus_search", false)) search.post {
+            search.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun tab(parent: LinearLayout, label: String, active: Boolean, onClick: () -> Unit) {

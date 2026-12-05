@@ -11,46 +11,88 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <!-- Encabezado -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/home_header"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="22dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="18dp">
 
-            <TextView
-                android:id="@+id/logo"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textSize="26sp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/logo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.02"
+                    android:textSize="30sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/greeting"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tagline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Películas, series y tus listas en un solo lugar"
+                    android:textColor="@color/text_dim"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/versionChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/btn_player"
+                android:focusable="true"
+                android:clickable="true"
+                android:paddingStart="14dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="8dp"
+                android:textColor="@color/player_btn_text"
+                android:textSize="13sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnCatalog"
-                style="@style/PlayerButton"
-                android:text="Catálogo" />
-
-            <TextView
-                android:id="@+id/btnUrl"
-                style="@style/PlayerButton"
-                android:text="Enlace" />
-
-            <TextView
-                android:id="@+id/btnAdd"
-                style="@style/PlayerButton"
-                android:layout_marginEnd="0dp"
-                android:text="+ Fuente" />
         </LinearLayout>
+
+        <!-- Accesos rápidos -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/tiles"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp" />
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/continueLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="Continuar viendo"
-            android:textColor="@color/white"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            style="@style/HomeSection"
+            android:text="▶  Continuar viendo"
+            android:textColor="#FFC857" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/continueList"
@@ -61,13 +103,9 @@
             android:nestedScrollingEnabled="false" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="Mis fuentes"
-            android:textColor="@color/white"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            style="@style/HomeSection"
+            android:text="📋  Mis fuentes"
+            android:textColor="#4FD1FF" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -88,10 +126,10 @@
             android:id="@+id/emptyText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
             android:gravity="center"
             android:lineSpacingExtra="4dp"
-            android:text="PedroMoviePR viene sin contenido.\nToca «+ Fuente» y agrega tu lista M3U, tu cuenta Xtream o un sitio web."
+            android:text="Todavía no tienes listas.\nToca «Agregar fuente» para tu lista M3U o tu cuenta Xtream, o entra a «Películas y series»."
             android:textColor="@color/text_dim"
             android:textSize="15sp" />
     </LinearLayout>

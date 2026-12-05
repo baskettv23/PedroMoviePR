@@ -135,6 +135,15 @@ object Store {
         get() = prefs.getStringSet("disabled_sites", emptySet()) ?: emptySet()
         set(v) = prefs.edit().putStringSet("disabled_sites", v).apply()
 
+    var lastUpdateCheck: Long
+        get() = prefs.getLong("last_update_check", 0)
+        set(v) = prefs.edit().putLong("last_update_check", v).apply()
+
+    /** Última versión nueva que ya se avisó (para no repetir el aviso). */
+    var updatePrompted: String
+        get() = prefs.getString("update_prompted", "") ?: ""
+        set(v) = prefs.edit().putString("update_prompted", v).apply()
+
     /** Calidad máxima al elegir el torrent automáticamente (2160, 1080, 720). */
     var torrentQuality: Int
         get() = prefs.getInt("torrent_quality", 1080)

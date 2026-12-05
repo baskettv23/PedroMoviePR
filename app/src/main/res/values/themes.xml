@@ -32,6 +32,14 @@
         <item name="android:background">@color/surface</item>
     </style>
 
+    <style name="HomeSection">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <style name="TorrentStep">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>

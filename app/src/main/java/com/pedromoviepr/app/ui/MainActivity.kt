@@ -27,6 +27,9 @@ import com.pedromoviepr.app.data.Repository
 import com.pedromoviepr.app.data.Source
 import com.pedromoviepr.app.data.SourceType
 import com.pedromoviepr.app.data.Store
+import com.pedromoviepr.app.data.Updater
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.pedromoviepr.app.player.PlayerActivity
 import java.util.Locale
 import java.util.UUID
@@ -50,6 +53,13 @@ class MainActivity : AppCompatActivity() {
             append("Movie", ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.red)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append("PR", ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.blue)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        // Sombra de color detrás del logo
+        logo.setShadowLayer(18f, 0f, 0f, 0x66E4002B)
+        findViewById<TextView>(R.id.greeting).text = greeting()
+        versionChip = findViewById(R.id.versionChip)
+        versionChip.setOnClickListener { checkUpdate(manual = true) }
+        showVersion(null)
+        buildTiles()
 
         continueLabel = findViewById(R.id.continueLabel)
         continueList = findViewById(R.id.continueList)
@@ -65,9 +75,152 @@ class MainActivity : AppCompatActivity() {
             adapter = sourceAdapter
         }
 
-        findViewById<View>(R.id.btnAdd).setOnClickListener { editSource(null) }
-        findViewById<View>(R.id.btnUrl).setOnClickListener { openUrl() }
-        findViewById<View>(R.id.btnCatalog).setOnClickListener { CatalogActivity.open(this) }
+        // Busca actualizaciones sola cada 6 horas
+        if (System.currentTimeMillis() - Store.lastUpdateCheck > 6 * 3600_000L) checkUpdate(manual = false)
+    }
+
+    // ---------------- Inicio ----------------
+
+    private lateinit var versionChip: TextView
+    private var updateTile: Tile? = null
+    private var available: Updater.Release? = null
+
+    private class Tile(val view: View, val title: TextView, val sub: TextView)
+
+    private fun greeting(): SpannableStringBuilder {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val (text, color) = when (h) {
+            in 5..11 -> "☀️ Buenos días" to 0xFFFFC857.toInt()
+            in 12..18 -> "🌤 Buenas tardes" to 0xFFFF8A3D.toInt()
+            else -> "🌙 Buenas noches" to 0xFFB794FF.toInt()
+        }
+        return SpannableStringBuilder().apply {
+            append(text, ForegroundColorSpan(color), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" · ¿qué vamos a ver hoy?", ForegroundColorSpan(Color.WHITE), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Tarjetas de colores de la parte de arriba. */
+    private fun buildTiles() {
+        val box = findViewById<LinearLayout>(R.id.tiles)
+        box.removeAllViews()
+        fun tile(emoji: String, title: String, sub: String, color: Int, onClick: () -> Unit): Tile {
+            val bg = android.graphics.drawable.StateListDrawable().apply {
+                val r = dp(16).toFloat()
+                fun shape(fill: Int, stroke: Int, w: Int) = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(fill, ContextCompat.getColor(this@MainActivity, R.color.surface)),
+                ).apply { cornerRadius = r; setStroke(w, stroke) }
+                val tint = (color and 0x00FFFFFF) or 0x40000000
+                val tintFocus = (color and 0x00FFFFFF) or 0x80000000.toInt()
+                addState(intArrayOf(android.R.attr.state_focused), shape(tintFocus, color, dp(3)))
+                addState(intArrayOf(android.R.attr.state_pressed), shape(tintFocus, color, dp(2)))
+                addState(intArrayOf(), shape(tint, (color and 0x00FFFFFF) or 0x55000000, dp(1)))
+            }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = bg
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                setOnClickListener { onClick() }
+                setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.06f else 1f).scaleY(if (f) 1.06f else 1f).setDuration(140).start() }
+            }
+            card.addView(TextView(this).apply { text = emoji; textSize = 28f })
+            val t = TextView(this).apply {
+                text = title
+                textSize = 17f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(color)
+                setPadding(0, dp(6), 0, 0)
+            }
+            val st = TextView(this).apply {
+                text = sub
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_dim))
+            }
+            card.addView(t)
+            card.addView(st)
+            box.addView(card, LinearLayout.LayoutParams(dp(176), dp(132)).apply { marginEnd = dp(12) })
+            return Tile(card, t, st)
+        }
+        val first = tile("🎬", "Películas y series", "Catálogo y torrents", 0xFFFF4D6D.toInt()) { CatalogActivity.open(this) }
+        tile("🔎", "Buscar", "En todas las páginas", 0xFF4FD1FF.toInt()) { CatalogActivity.open(this, focusSearch = true) }
+        tile("🔗", "Enlace o magnet", "Reproducir directo", 0xFF4ADE80.toInt()) { openUrl() }
+        tile("➕", "Agregar fuente", "Lista M3U o Xtream", 0xFFFFC857.toInt()) { editSource(null) }
+        updateTile = tile("⬆️", "Actualizar", "Buscar versión nueva", 0xFFB794FF.toInt()) { checkUpdate(manual = true) }
+        first.view.post { first.view.requestFocus() }
+    }
+
+    private fun showVersion(newer: Updater.Release?) {
+        val cur = Updater.currentVersion(this)
+        versionChip.text = if (newer != null) "⬆ Nueva v${newer.version}" else "v$cur"
+        versionChip.setTextColor(if (newer != null) 0xFF4ADE80.toInt() else ContextCompat.getColor(this, R.color.text_dim))
+        updateTile?.let {
+            it.sub.text = if (newer != null) "¡Nueva v${newer.version} lista!" else "Tienes la v$cur"
+            it.sub.setTextColor(if (newer != null) 0xFF4ADE80.toInt() else ContextCompat.getColor(this, R.color.text_dim))
+        }
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        available?.let { if (manual) { askUpdate(it); return } }
+        if (manual) {
+            updateTile?.sub?.text = "Buscando…"
+            Toast.makeText(this, "Buscando actualizaciones…", Toast.LENGTH_SHORT).show()
+        }
+        lifecycleScope.launch {
+            val rel = runCatching { Updater.check(this@MainActivity) }
+            val r = rel.getOrNull()
+            available = r
+            showVersion(r)
+            when {
+                rel.isFailure && manual -> Toast.makeText(this@MainActivity, "No se pudo buscar: ${rel.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                r == null && manual -> Toast.makeText(this@MainActivity, "Ya tienes la última versión 👍", Toast.LENGTH_SHORT).show()
+                r != null && (manual || Store.updatePrompted != r.version) -> {
+                    Store.updatePrompted = r.version
+                    askUpdate(r)
+                }
+            }
+        }
+    }
+
+    private fun askUpdate(r: Updater.Release) {
+        val notes = r.notes.lines().filter { it.isNotBlank() }.take(12).joinToString("\n").ifEmpty { "Mejoras y arreglos." }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Nueva versión ${r.version}")
+            .setMessage("Tienes la ${Updater.currentVersion(this)}.\n\n$notes")
+            .setPositiveButton("Actualizar ahora") { _, _ -> downloadUpdate(r) }
+            .setNegativeButton("Más tarde", null)
+            .show()
+    }
+
+    private fun downloadUpdate(r: Updater.Release) {
+        if (!Updater.canInstall(this)) {
+            Toast.makeText(this, "Permite «Instalar apps desconocidas» para PedroMoviePR y vuelve a tocar Actualizar", Toast.LENGTH_LONG).show()
+            return
+        }
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val label = TextView(this).apply { setTextColor(Color.WHITE); text = "Descargando… 0%"; setPadding(0, dp(8), 0, 0) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), 0)
+            addView(bar, LinearLayout.LayoutParams(-1, -2))
+            addView(label)
+        }
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Actualizando a ${r.version}").setView(box).setCancelable(false).show()
+        lifecycleScope.launch {
+            runCatching {
+                Updater.download(this@MainActivity, r) { p -> bar.progress = p; label.text = "Descargando… $p%" }
+            }.onSuccess { apk ->
+                dialog.dismiss()
+                Updater.install(this@MainActivity, apk)
+            }.onFailure {
+                dialog.dismiss()
+                Toast.makeText(this@MainActivity, "No se pudo descargar: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     override fun onResume() {

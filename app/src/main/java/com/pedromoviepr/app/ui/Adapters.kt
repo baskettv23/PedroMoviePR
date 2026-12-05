@@ -136,7 +136,12 @@ class SourceAdapter(
             SourceType.XTREAM -> "Xtream"
             SourceType.M3U -> "M3U"
         }
-        h.detail.text = "$type · ${s.plays} reproducciones"
+        // Tipo en color: M3U celeste, Xtream dorado
+        val color = if (s.type == SourceType.XTREAM) 0xFFFFC857.toInt() else 0xFF4FD1FF.toInt()
+        h.detail.text = android.text.SpannableStringBuilder().apply {
+            append(type, android.text.style.ForegroundColorSpan(color), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" · ${s.plays} reproducciones")
+        }
         h.star.visibility = if (s.favorite) View.VISIBLE else View.GONE
         h.itemView.setOnClickListener { onClick(s) }
         h.itemView.setOnLongClickListener { onLong(s); true }
