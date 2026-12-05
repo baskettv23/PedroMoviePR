@@ -187,7 +187,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askUpdate(r: Updater.Release) {
-        val notes = r.notes.lines().filter { it.isNotBlank() }.take(12).joinToString("\n").ifEmpty { "Mejoras y arreglos." }
+        val notes = r.notes.lines().filter { it.isNotBlank() && !it.startsWith("Co-Authored-By") && !it.startsWith("Claude-Session") }.take(12).joinToString("\n").ifEmpty { "Mejoras y arreglos." }
         MaterialAlertDialogBuilder(this)
             .setTitle("Nueva versión ${r.version}")
             .setMessage("Tienes la ${Updater.currentVersion(this)}.\n\n$notes")
