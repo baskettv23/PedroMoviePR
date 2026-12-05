@@ -135,7 +135,7 @@ class TelegramActivity : AppCompatActivity() {
         // Agregar canal
         val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val input = EditText(this).apply {
-            hint = "@canal o t.me/canal"
+            hint = "@usuario o t.me/usuario del canal"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             isSingleLine = true
@@ -145,9 +145,17 @@ class TelegramActivity : AppCompatActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         fun addChannel() {
-            val raw = input.text.toString()
-            val names = raw.split(Regex("[\\s,;]+")).mapNotNull { TelegramLists.normChannel(it) }
-            if (names.isEmpty()) { Toast.makeText(this, "Escribe el nombre del canal, por ejemplo @canal", Toast.LENGTH_SHORT).show(); return }
+            val raw = input.text.toString().trim()
+            if (raw.isEmpty()) return
+            // Varios canales se separan con coma o salto de línea; un espacio suele ser el NOMBRE visible del canal.
+            val parts = raw.split(Regex("[,;\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            val names = ArrayList<String>()
+            for (part in parts) {
+                when (val r = TelegramLists.parseChannelInput(part)) {
+                    is TelegramLists.ChannelInput.Ok -> names.add(r.name)
+                    is TelegramLists.ChannelInput.Problem -> { explain(r.message); return }
+                }
+            }
             Store.telegramChannels = Store.telegramChannels + names
             input.setText("")
             renderChips()
@@ -246,6 +254,10 @@ class TelegramActivity : AppCompatActivity() {
                     2 -> { Store.telegramChannels = Store.telegramChannels.filterNot { it == ch }; renderChips() }
                 }
             }.show()
+    }
+
+    private fun explain(msg: String) {
+        MaterialAlertDialogBuilder(this).setTitle("No se puede agregar").setMessage(msg).setPositiveButton("Entendido", null).show()
     }
 
     private fun pickPages() {

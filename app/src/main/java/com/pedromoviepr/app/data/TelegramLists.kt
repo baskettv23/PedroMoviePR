@@ -82,6 +82,8 @@ object TelegramLists {
 
     const val OPEN = "listas-abiertas"
 
+    private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
     /** Listas gratuitas y abiertas de iptv-org (canales que se transmiten libres en internet). */
     val openLists: List<Pair<String, String>> = listOf(
         "Todo en español" to "languages/spa.m3u",
@@ -112,6 +114,28 @@ object TelegramLists {
     }
 
     // ---------------- Canales ----------------
+
+    sealed class ChannelInput {
+        data class Ok(val name: String) : ChannelInput()
+        data class Problem(val message: String) : ChannelInput()
+    }
+
+    private const val HOW = "Para encontrarlo: en Telegram abre el canal, toca su nombre arriba y busca «Enlace» (t.me/…) o «Nombre de usuario» (@…). Copia eso y pégalo aquí."
+
+    /** Revisa lo que escribió el usuario y explica qué pasa si no es un canal público. */
+    fun parseChannelInput(raw: String): ChannelInput {
+        val s = raw.trim()
+        val l = s.lowercase()
+        if (l.contains("t.me/+") || l.contains("joinchat") || l.contains("t.me/c/")) {
+            return ChannelInput.Problem("Ese enlace es de un canal o grupo PRIVADO (invitación). Telegram no deja leerlo sin cuenta.\n\nSolo funcionan canales públicos con enlace tipo t.me/nombre.")
+        }
+        val looksLikeLink = l.startsWith("@") || l.contains("t.me/") || l.contains("telegram.me/")
+        if (!looksLikeLink && s.contains(' ')) {
+            return ChannelInput.Problem("«$s» parece el nombre que se ve del canal, no su usuario.\n\n$HOW")
+        }
+        val name = normChannel(s) ?: return ChannelInput.Problem("«$s» no es un usuario de canal válido.\n\n$HOW")
+        return ChannelInput.Ok(name)
+    }
 
     /** Acepta @canal, canal, t.me/canal, https://t.me/s/canal/123 … y devuelve "canal". */
     fun normChannel(raw: String): String? {
@@ -161,9 +185,13 @@ object TelegramLists {
         var before: Long? = null
         for (p in 0 until pages) {
             val url = "https://t.me/s/$channel" + (before?.let { "?before=$it" } ?: "")
-            val html = Net.text(url, timeoutMs = 20000)
+            val html = Net.text(url, ua = DESKTOP_UA, timeoutMs = 20000)
             if (p == 0 && !html.contains("tgme_widget_message")) {
-                throw Exception(if (html.contains("tgme_page_title")) "@$channel no es un canal público con vista web" else "@$channel no existe")
+                throw Exception(when {
+                    html.contains("tgme_channel_info") || html.contains("tgme_header_title") -> "el canal no tiene mensajes públicos todavía"
+                    html.contains("tgme_page_title") -> "es un grupo, bot, usuario o canal sin vista pública (revisa que sea el @usuario de un canal)"
+                    else -> "ese usuario no existe en Telegram (revisa que sea el @usuario y no el nombre visible)"
+                })
             }
             val (found, minId) = parse(html, channel)
             found.forEach { out.putIfAbsent(it.key, it) }
