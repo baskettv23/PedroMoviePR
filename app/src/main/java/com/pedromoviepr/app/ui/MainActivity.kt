@@ -42,6 +42,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyAdapter: HistoryAdapter
     private lateinit var sourceAdapter: SourceAdapter
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.capFontScale())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)

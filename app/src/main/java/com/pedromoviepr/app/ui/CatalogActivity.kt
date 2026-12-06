@@ -67,6 +67,10 @@ class CatalogActivity : AppCompatActivity() {
     private var job: Job? = null
     private val imdbOf = HashMap<Pair<Boolean, Int>, String>()
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.capFontScale())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)

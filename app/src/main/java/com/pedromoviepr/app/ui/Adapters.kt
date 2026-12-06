@@ -47,6 +47,14 @@ class MediaAdapter(
         @SuppressLint("NotifyDataSetChanged")
         set(value) { field = value; notifyDataSetChanged() }
 
+    /** Sección de canales en vivo: logos anchos; si no, pósters verticales. */
+    var liveMode = false
+
+    /** Ancho de cada columna en px (lo calcula la pantalla según su ancho). */
+    var cardWidth = 0
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) { field = value; notifyDataSetChanged() }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         CardHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_card, parent, false))
 
@@ -55,10 +63,20 @@ class MediaAdapter(
     override fun onBindViewHolder(h: CardHolder, position: Int) {
         val item = items[position]
         val d = h.itemView.resources.displayMetrics.density
-        h.box.layoutParams.height = ((if (item.kind == ItemKind.LIVE) 90 else 190) * d).toInt()
+        // Misma altura para toda la sección: póster 2:3 o logo 16:10
+        val inner = if (cardWidth > 0) cardWidth - (24 * d).toInt() else (130 * d).toInt()
+        h.box.layoutParams.height = if (liveMode) (inner * 0.62f).toInt() else (inner * 1.5f).toInt()
         h.box.requestLayout()
         h.image.loadLogo(item.logo, item.kind)
         h.title.text = item.title
+        h.title.maxLines = 1
+        h.title.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+        h.title.marqueeRepeatLimit = -1
+        h.title.isSingleLine = true
+        h.itemView.setOnFocusChangeListener { v, has ->
+            h.title.isSelected = has   // en TV el título largo corre al enfocarlo
+            v.animate().scaleX(if (has) 1.07f else 1f).scaleY(if (has) 1.07f else 1f).translationZ(if (has) 8 * d else 0f).setDuration(140).start()
+        }
         h.sub.text = when (item.kind) {
             ItemKind.SERIES -> "Serie"
             ItemKind.EPISODE -> item.group

@@ -63,6 +63,33 @@ class BrowseActivity : AppCompatActivity() {
     private lateinit var grid: RecyclerView
     private lateinit var categoryAdapter: CategoryAdapter
     private lateinit var mediaAdapter: MediaAdapter
+    private lateinit var gridLayout: GridLayoutManager
+
+    /** Columnas según el ancho real de la cuadrícula: todas las tarjetas del mismo tamaño. */
+    private fun fitGrid() {
+        val w = grid.width - grid.paddingLeft - grid.paddingRight
+        if (w <= 0) return
+        val d = resources.displayMetrics.density
+        val live = mediaAdapter.liveMode
+        val target = (if (live) 175 else 135) * d
+        val span = (w / target).toInt().coerceIn(2, 8)
+        val cardW = w / span
+        if (span != gridLayout.spanCount || cardW != mediaAdapter.cardWidth) {
+            gridLayout.spanCount = span
+            mediaAdapter.cardWidth = cardW
+        }
+    }
+
+    private fun showItems(list: List<com.pedromoviepr.app.data.MediaEntry>) {
+        val live = list.isNotEmpty() && list.count { it.kind == ItemKind.LIVE } * 2 > list.size
+        mediaAdapter.liveMode = live
+        mediaAdapter.items = list
+        grid.post { fitGrid() }
+    }
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.capFontScale())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,9 +120,15 @@ class BrowseActivity : AppCompatActivity() {
 
         mediaAdapter = MediaAdapter { pos -> onItemClick(pos) }
         val dm = resources.displayMetrics
-        val gridWidthDp = dm.widthPixels / dm.density - 160 - 36
-        grid.layoutManager = GridLayoutManager(this, (gridWidthDp / 165).toInt().coerceIn(2, 8))
+        val screenDp = dm.widthPixels / dm.density
+        // Categorías: ~24 % de la pantalla (más angosto en teléfono, más ancho en TV)
+        categories.layoutParams.width = ((screenDp * 0.24f).coerceIn(120f, 250f) * dm.density).toInt()
+        categories.requestLayout()
+        gridLayout = GridLayoutManager(this, 4)
+        grid.layoutManager = gridLayout
         grid.adapter = mediaAdapter
+        grid.setHasFixedSize(true)
+        grid.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitGrid() }
 
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -197,7 +230,7 @@ class BrowseActivity : AppCompatActivity() {
 
     private fun selectGroup(i: Int) {
         if (groups.isEmpty()) {
-            mediaAdapter.items = emptyList()
+            showItems(emptyList())
             header.text = ""
             showMessage("No hay contenido en esta sección")
             return
@@ -208,7 +241,7 @@ class BrowseActivity : AppCompatActivity() {
         val g = groups[groupIndex]
         header.text = "$section › ${g.name} · ${g.items.size}"
         showMessage(null)
-        mediaAdapter.items = g.items
+        showItems(g.items)
         grid.scrollToPosition(0)
     }
 
@@ -226,7 +259,7 @@ class BrowseActivity : AppCompatActivity() {
             .filter { normalize(it.title).contains(q) }
             .take(600).toList()
         header.text = "Resultados para «${raw.trim()}» en $section · ${results.size}"
-        mediaAdapter.items = results
+        showItems(results)
         showMessage(if (results.isEmpty()) "Sin resultados" else null)
         grid.scrollToPosition(0)
     }
@@ -270,7 +303,7 @@ class BrowseActivity : AppCompatActivity() {
                 .onSuccess { eps ->
                     openSeries = series
                     header.text = "${series.title} · ${eps.size} episodios  (Atrás para volver)"
-                    mediaAdapter.items = eps
+                    showItems(eps)
                     showMessage(if (eps.isEmpty()) "Esta serie no tiene episodios" else null)
                     grid.scrollToPosition(0)
                     grid.post { grid.getChildAt(0)?.requestFocus() }

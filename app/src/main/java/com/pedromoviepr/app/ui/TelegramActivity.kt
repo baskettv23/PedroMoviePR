@@ -75,6 +75,10 @@ class TelegramActivity : AppCompatActivity() {
     private val dim get() = ContextCompat.getColor(this, R.color.text_dim)
     private val surface get() = ContextCompat.getColor(this, R.color.surface)
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.capFontScale())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)

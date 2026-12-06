@@ -1,5 +1,6 @@
 package com.pedromoviepr.app.player
 
+import com.pedromoviepr.app.ui.capFontScale
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
@@ -180,6 +181,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ ciclo de vida
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.capFontScale())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
